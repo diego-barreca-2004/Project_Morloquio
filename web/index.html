@@ -26,7 +26,19 @@
     <h1>Morloquio</h1>
     <p id="avanzamento">Carico la zona…</p>
 
+    <section id="scelto" hidden aria-live="polite">
+      <h2 id="nome-scelto"></h2>
+      <p id="testo-scelto"></p>
+      <label id="correggi" hidden>Che cos'è?<select id="tipo-proposta"></select></label>
+      <button type="button" id="azione-scelto"></button>
+      <div class="coppia" id="giro" hidden>
+        <button type="button" id="passo"></button>
+        <button type="button" id="nascondi"></button>
+      </div>
+    </section>
+
     <section id="guarda" hidden>
+      <button type="button" class="primo" id="controlla" hidden></button>
       <button type="button" class="primo" id="disegna">Disegna una via</button>
       <button type="button" id="acaso">Portami a un riquadro a caso</button>
       <label class="file">Carica una traccia GPX tua<input type="file" id="gpx" accept=".gpx"></label>
@@ -67,16 +79,11 @@
       <button type="button" class="tenue" id="riprendi">Torna al disegno</button>
     </form>
 
-    <section id="scelto" hidden aria-live="polite">
-      <h2 id="nome-scelto"></h2>
-      <p id="testo-scelto"></p>
-      <button type="button" id="azione-scelto"></button>
-    </section>
-
     <p id="messaggio" role="status"></p>
 
     <details>
       <summary>Come si insegna</summary>
+      <p>Se ci sono linee già disegnate da controllare, guardale una per una: correggi quelle sbagliate, disegna le vie che mancano, poi conferma il riquadro. Altrimenti:</p>
       <ol>
         <li>Vai su un sentiero che conosci e disegnalo. Sposta il cursore in basso per vederlo nella foto e nel rilievo.</li>
         <li>Nello stesso riquadro segna tutte le altre vie, e anche ciò che inganna: fossi, muretti, terrazze.</li>

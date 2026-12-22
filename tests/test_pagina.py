@@ -97,7 +97,7 @@ def test_disegna_descrivi_salva_togli(pagina, tavolo):
     assert p.is_visible("#scheda") and not p.is_visible("#passaggio")
     p.click("#salva")
     pagina.attendi("#messaggio", "Scegli che cos'è")
-    p.click("text=Pista o strada sterrata")
+    p.click("#tipi >> text=Pista o strada sterrata")
     p.click("text=Ci sono passato")
     p.click("#salva")
     pagina.attendi("#messaggio", "mese e anno")
@@ -121,7 +121,7 @@ def test_disegna_descrivi_salva_togli(pagina, tavolo):
 def test_di_un_inganno_non_si_chiede_se_ci_si_passa(pagina):
     pagina.disegna(*VIA)
     pagina.p.click("#fine")
-    pagina.p.click("text=Fosso o ruscello")
+    pagina.p.click("#tipi >> text=Fosso o ruscello")
     pagina.p.click("text=Me l'ha detto chi lo conosce")
     assert not pagina.p.is_visible("#passaggio")
 
@@ -204,7 +204,7 @@ def test_quando_qualcosa_non_risponde(pagina):
     pagina.p.route("**/tratto", lambda r: r.abort())
     pagina.disegna(*VIA)
     pagina.p.click("#fine")
-    pagina.p.click("text=Pista o strada sterrata")
+    pagina.p.click("#tipi >> text=Pista o strada sterrata")
     pagina.p.click("#salva")
     pagina.attendi("#messaggio", "Il programma non risponde")
     pagina.p.click("#riprendi")
@@ -221,7 +221,7 @@ def salva_senza_risposta(pagina):
     pagina.p.route("**/tratto", perdi)
     pagina.disegna(*VIA)
     pagina.p.click("#fine")
-    pagina.p.click("text=Pista o strada sterrata")
+    pagina.p.click("#tipi >> text=Pista o strada sterrata")
     pagina.p.click("#salva")
     pagina.attendi("#messaggio", "disegno resta qui")
     pagina.p.unroute("**/tratto")
@@ -240,6 +240,123 @@ def test_risposta_persa_e_pagina_riaperta(pagina, tavolo):
     pagina.p.wait_for_selector("#guarda:not([hidden])")
     assert len(tavolo.quaderno.tratti()) == 1
     assert pagina.p.evaluate("localStorage.length") == 0
+
+
+DA_CONFERMARE = {
+    "sterrata": [(20, 200), (120, 200), (230, 200)],
+    "incerto": [(20, 125), (230, 125)],
+    "fosso": [(20, 60), (230, 60)],
+}
+
+
+def punti(riquadro, metri):
+    dove = zona.riquadro(riquadro)
+    return [list(p) for p in zona.in_gradi([(dove.ovest + x, dove.sud + y) for x, y in metri])]
+
+
+def proponi(quaderno, riquadro, linee=DA_CONFERMARE):
+    pronte = [{"tipo": t, "punti": punti(riquadro, m)} for t, m in linee.items()]
+    quaderno.proponi(riquadro, pronte)
+
+
+@pytest.fixture
+def pagina_con_proposte(browser, tavolo):
+    proponi(tavolo.quaderno, SORTEGGIATO)
+    proponi(tavolo.quaderno, "D6-36")
+    aperta = Pagina(browser, tavolo)
+    yield aperta
+    assert aperta.errori == []
+    aperta.p.close()
+
+
+def tocca_metri(pagina, x, y):
+    ((lon, lat),) = punti(SORTEGGIATO, [(x, y)])
+    posto = pagina.p.evaluate(f"mappa.latLngToContainerPoint([{lat}, {lon}])")
+    q = pagina.p.locator("#mappa").bounding_box()
+    pagina.p.mouse.click(q["x"] + posto["x"], q["y"] + posto["y"])
+    pagina.p.wait_for_timeout(60)
+
+
+def tipi(tavolo):
+    return sorted((t["tipo"], t["proposta"]) for t in tavolo.quaderno.tratti())
+
+
+def test_un_tocco_conferma_tutto_e_porta_al_riquadro_dopo(pagina_con_proposte, tavolo):
+    pagina = pagina_con_proposte
+    pagina.attendi("#nome-scelto", SORTEGGIATO)
+    pagina.attendi("#testo-scelto", "non so, 1 linea")
+    assert not pagina.p.is_visible("#controlla"), "un solo bottone arancione per volta"
+    pagina.p.evaluate("scegli(null)")
+    pagina.p.click("text=Controlla i riquadri pronti (2)")
+    pagina.p.click("text=Conferma 3 linee")
+    pagina.attendi("#messaggio", f"{SORTEGGIATO} finito")
+    pagina.attendi("#nome-scelto", "D6-36")
+    assert tipi(tavolo) == [("fosso",) * 2, ("incerto",) * 2, ("sterrata",) * 2]
+    assert tavolo.quaderno.completi() == {SORTEGGIATO: "sorteggiato"}
+    pagina.p.click("text=Conferma 3 linee")
+    pagina.attendi("#messaggio", "altri da controllare")
+    assert not pagina.p.is_visible("#controlla") and tavolo.quaderno.proposte() == []
+
+
+def test_si_corregge_una_linea_e_se_ne_toglie_un_altra(pagina_con_proposte, tavolo):
+    pagina, p = pagina_con_proposte, pagina_con_proposte.p
+    pagina.attendi("#nome-scelto", SORTEGGIATO)
+    tocca_metri(pagina, 70, 126)
+    pagina.attendi("#nome-scelto", "Linea 2 di 3")
+    p.select_option("#tipo-proposta", label="Sentiero")
+    p.click("text=Avanti")
+    pagina.attendi("#nome-scelto", "Linea 3 di 3")
+    p.select_option("#tipo-proposta", label="Niente, toglila")
+    p.reload()
+    p.click("text=Conferma 2 linee, togline 1")
+    pagina.attendi("#messaggio", "finito")
+    assert tipi(tavolo) == [("sentiero", "incerto"), ("sterrata", "sterrata")]
+
+
+def test_una_per_una_da_tastiera(pagina_con_proposte):
+    pagina, p = pagina_con_proposte, pagina_con_proposte.p
+    p.focus("#passo")
+    p.keyboard.press("Enter")
+    for n in (1, 2, 3):
+        pagina.attendi("#nome-scelto", f"Linea {n} di 3")
+        p.focus("#azione-scelto")
+        p.keyboard.press("Enter")
+    pagina.attendi("#nome-scelto", SORTEGGIATO)
+    p.click("#nascondi")
+    pagina.attendi("#nascondi", "Mostra")
+    tocca_metri(pagina, 70, 126)
+    pagina.attendi("#nome-scelto", SORTEGGIATO)
+
+
+def test_si_aggiunge_una_via_che_parte_da_una_linea_proposta(pagina_con_proposte, tavolo):
+    pagina, p = pagina_con_proposte, pagina_con_proposte.p
+    pagina.attendi("#nome-scelto", SORTEGGIATO)
+    p.click("#disegna")
+    tocca_metri(pagina, 120, 200)
+    tocca_metri(pagina, 120, 160)
+    assert pagina.testo("#metri") == "40 m"
+    p.click("#fine")
+    p.click("#tipi >> text=Sentiero")
+    p.click("#salva")
+    pagina.attendi("#messaggio", "Salvato")
+    p.click("text=Conferma 3 linee")
+    pagina.attendi("#messaggio", "finito")
+    assert ("sentiero", None) in {(t["tipo"], t["proposta"]) for t in tavolo.quaderno.tratti()}
+
+
+def test_conferma_senza_rete_non_perde_le_correzioni(pagina_con_proposte, tavolo):
+    pagina, p = pagina_con_proposte, pagina_con_proposte.p
+    p.click("#passo")
+    p.select_option("#tipo-proposta", label="Niente, toglila")
+    p.click("#passo")
+    p.route("**/proposte/conferma", lambda r: r.abort())
+    p.click("text=Conferma 2 linee, togline 1")
+    pagina.attendi("#messaggio", "non risponde")
+    p.unroute("**/proposte/conferma")
+    p.click("text=Conferma 2 linee, togline 1")
+    pagina.attendi("#messaggio", "finito")
+    assert len(tavolo.quaderno.tratti()) == 2
+    pagina.errori.clear()
 
 
 @pytest.fixture
@@ -303,7 +420,7 @@ def test_si_disegna_con_le_dita(browser, tavolo):
         p.touchscreen.tap(q["x"] + q["width"] * x, q["y"] + q["height"] * y)
         p.wait_for_timeout(400)
     p.tap("#fine")
-    p.tap("text=Pista o strada sterrata")
+    p.tap("#tipi >> text=Pista o strada sterrata")
     p.tap("#salva")
     playwright.expect(p.locator("#messaggio")).to_contain_text("Salvato")
     assert len(tavolo.quaderno.tratti()[0]["punti"]) == 3
@@ -311,13 +428,18 @@ def test_si_disegna_con_le_dita(browser, tavolo):
 
 
 @pytest.mark.parametrize("misura", [(390, 844), (720, 430)])
-def test_telefono_e_ingrandimento_doppio(pagina, misura):
+def test_telefono_e_ingrandimento_doppio(pagina, tavolo, misura):
     p = pagina.p
+    proponi(tavolo.quaderno, SORTEGGIATO)
     p.set_viewport_size(dict(zip(("width", "height"), misura, strict=True)))
     p.reload()
     p.wait_for_selector("#guarda:not([hidden])")
     assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    piccoli = p.evaluate("""[...document.querySelectorAll('button, .file, a, summary, label')]
+    piccoli = p.evaluate("""
+        [...document.querySelectorAll('button, .file, a, summary, label, select')]
         .filter((e) => e.offsetParent && !e.closest('.leaflet-control-attribution'))
         .filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.id || e.textContent)""")
     assert piccoli == []
+    if misura == (390, 844):
+        sotto = p.locator("#azione-scelto").bounding_box()
+        assert sotto["y"] + sotto["height"] <= 700, "si conferma senza scorrere la pagina"

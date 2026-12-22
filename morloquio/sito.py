@@ -18,7 +18,7 @@ from pathlib import Path
 from PIL import Image
 from rasterio.errors import NotGeoreferencedWarning
 
-from morloquio import lezioni, muro, tessere
+from morloquio import lezioni, muro, tessere, zona
 from morloquio.dati import DATI, PRONTI, RADICE
 from morloquio.quaderno import Quaderno
 
@@ -64,8 +64,8 @@ def prepara(uscita: Path = USCITA, mosaico: Path = PRONTI / "dtm.tif") -> int:
     pubblico = uscita / "public"
     shutil.copytree(lezioni.PAGINE, pubblico)
     viste = {"foto": tessere.FOTO, "rilievo": "/rilievo/{z}/{x}/{y}.webp"}
-    zona = json.dumps(lezioni.descrizione_zona() | {"viste": viste})
-    (pubblico / "zona.json").write_text(zona, "utf-8")
+    descrizione = json.dumps(lezioni.descrizione_zona() | {"viste": viste})
+    (pubblico / "zona.json").write_text(descrizione, "utf-8")
     return _rilievo(pubblico, mosaico)
 
 
@@ -75,15 +75,47 @@ def costruisci() -> int:
     return 0
 
 
+def _link(cartella: Path) -> str | None:
+    file = cartella / "sito.txt"
+    if file.exists():
+        return file.read_text("utf-8")
+    print(f"Manca {file}: deve contenere il link personale del sito.")
+    return None
+
+
+def proponi(file: Path, cartella: Path = RADICE / "privato") -> int:
+    """Manda sul sito le linee di `{riquadro: [[tipo, [[x, y], ...]], ...]}`.
+
+    Le coordinate sono metri dall'angolo a sud ovest del riquadro.
+    """
+    if not (link := _link(cartella)):
+        return 1
+    for nome, linee in json.loads(file.read_text("utf-8")).items():
+        dove = zona.riquadro(nome)
+        pronte = []
+        for tipo, metri in linee:
+            gradi = zona.in_gradi([(dove.ovest + x, dove.sud + y) for x, y in metri])
+            punti = [[round(lon, 7), round(lat, 7)] for lon, lat in gradi]
+            pronte.append({"tipo": tipo, "punti": punti})
+        try:
+            muro.proponi(link, nome, pronte)
+        except urllib.error.HTTPError as rifiuto:
+            print(f"{nome}: {json.loads(rifiuto.read())['errore']}")
+            return 1
+        except (urllib.error.URLError, TimeoutError) as errore:
+            print(f"{nome}: il sito non risponde ({errore}). Ripeti il comando.")
+            return 1
+        print(f"{nome}: {len(pronte)} linee da controllare sul sito.")
+    return 0
+
+
 def ritira(cartella: Path = RADICE / "privato") -> int:
-    link = cartella / "sito.txt"
-    if not link.exists():
-        print(f"Manca {link}: deve contenere il link personale del sito.")
+    if not (link := _link(cartella)):
         return 1
     quaderno = Quaderno(cartella / "quaderno.sqlite3")
     quaderno.copia()
     try:
-        contenuto = gzip.decompress(muro.lezioni(link.read_text("utf-8")))
+        contenuto = gzip.decompress(muro.lezioni(link))
     except (urllib.error.URLError, TimeoutError) as errore:
         print(f"Il sito non risponde ({errore}). Il quaderno su questo computer non è cambiato.")
         return 1

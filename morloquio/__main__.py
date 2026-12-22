@@ -16,6 +16,10 @@ def main(argomenti: list[str] | None = None) -> int:
     prepara.add_argument("fogli", type=Path, help="cartella con dtm_1x1 e dsm_first_1x1")
     comandi.add_parser("sito", help="prepara in data/sito la pagina da pubblicare online")
     comandi.add_parser("ritira", help="porta su questo computer le lezioni disegnate sul sito")
+    proponi = comandi.add_parser(
+        "proponi", help="manda sul sito linee già disegnate, da confermare una volta controllate"
+    )
+    proponi.add_argument("file", type=Path, help="JSON con riquadri, tipi e punti in metri")
     scelta = parser.parse_args(argomenti)
 
     if scelta.comando == "lezioni":
@@ -23,9 +27,11 @@ def main(argomenti: list[str] | None = None) -> int:
 
         return apri(scelta.porta, not scelta.senza_browser)
 
-    if scelta.comando in ("sito", "ritira"):
+    if scelta.comando in ("sito", "ritira", "proponi"):
         from morloquio import sito
 
+        if scelta.comando == "proponi":
+            return sito.proponi(scelta.file)
         return sito.ritira() if scelta.comando == "ritira" else sito.costruisci()
 
     from morloquio.dati import PRONTI, prepara

@@ -1,15 +1,17 @@
 import gzip
+import io
 import json
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 import pytest
 from test_dati import mosaico  # noqa: F401
 from test_quaderno import tratto
 
-from morloquio import lezioni, muro, sito, sportello, tessere
+from morloquio import lezioni, muro, sito, sportello, tessere, zona
 from morloquio.quaderno import Quaderno
 
 LINK = "https://lezioni.example/#chiave=abc-DEF_123"
@@ -111,10 +113,48 @@ def test_riporta_a_casa_le_lezioni(tmp_path, risposta, capsys):
     assert chiesta.get_header("Authorization") == "Bearer abc-DEF_123"
 
 
+@pytest.fixture
+def file_proposte(tmp_path):
+    (tmp_path / "sito.txt").write_text(LINK + "\n")
+    linee = [["sterrata", [[10, 20], [110, 20]]], ["fosso", [[10, 80], [110, 80]]]]
+    file = tmp_path / "proposte.json"
+    file.write_text(json.dumps({"C4-37": linee, "C4-38": linee[:1]}))
+    return file
+
+
+def test_manda_al_sito_le_linee_da_controllare(tmp_path, risposta, file_proposte, capsys):
+    assert sito.proponi(file_proposte, tmp_path) == 0
+    prima, seconda = risposta
+    assert prima.full_url == "https://lezioni.example/proposte"
+    assert prima.get_header("Origin") == "https://lezioni.example"
+    assert prima.get_header("Authorization") == "Bearer abc-DEF_123"
+    corpo = json.loads(prima.data)
+    q = Quaderno(tmp_path / "prova.sqlite3")
+    q.proponi(corpo["riquadro"], corpo["linee"])
+    assert [p["tipo"] for p in q.proposte()] == ["sterrata", "fosso"]
+    ((x, y), *_) = zona.in_metri(q.proposte()[0]["punti"])
+    dove = zona.riquadro("C4-37")
+    assert abs(x - dove.ovest - 10) < 0.05 and abs(y - dove.sud - 20) < 0.05
+    assert json.loads(seconda.data)["riquadro"] == "C4-38"
+    assert "chiave" not in capsys.readouterr().out
+
+
+def test_dice_perche_il_sito_rifiuta(tmp_path, file_proposte, monkeypatch, capsys):
+    def rifiuta(richiesta, **_):
+        corpo = io.BytesIO('{"errore": "Questo riquadro è già finito."}'.encode())
+        raise urllib.error.HTTPError(richiesta.full_url, 400, "", {}, corpo)
+
+    monkeypatch.setattr(urllib.request, "urlopen", rifiuta)
+    assert sito.proponi(file_proposte, tmp_path) == 1
+    assert "C4-37: Questo riquadro è già finito." in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     "link", ["", "http://a.example/#chiave=x", "https://a.example/", "file:///"]
 )
 def test_link_sbagliato(link, risposta):
     with pytest.raises(muro.Vietato):
         muro.lezioni(link)
+    with pytest.raises(muro.Vietato):
+        muro.proponi(link, "C4-37", [])
     assert risposta == []

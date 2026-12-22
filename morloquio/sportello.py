@@ -31,6 +31,7 @@ def stato(quaderno: Quaderno, ordine: Sequence[str]) -> dict:
         "tratti": quaderno.tratti(),
         "completi": quaderno.completi(),
         "tracce": quaderno.tracce(),
+        "proposte": quaderno.proposte(),
         "prossimo": prossimo(quaderno, ordine),
     }
 
@@ -41,6 +42,12 @@ def _riquadro(quaderno: Quaderno, ordine: Sequence[str], d: dict) -> None:
         return  # Richiesta ripetuta: segnarla di nuovo cambierebbe il modo in «scelto».
     modo = "sorteggiato" if identificativo == prossimo(quaderno, ordine) else "scelto"
     quaderno.completa(identificativo, completo, modo)
+
+
+def _conferma(quaderno: Quaderno, ordine: Sequence[str], d: dict) -> None:
+    """Chi conferma ha guardato tutto il riquadro, quindi è anche finito."""
+    quaderno.conferma(d.get("riquadro"), d.get("tipi"))
+    _riquadro(quaderno, ordine, {"id": d["riquadro"], "completo": True})
 
 
 def _traccia(quaderno: Quaderno, _ordine: Sequence[str], d: dict) -> None:
@@ -58,6 +65,8 @@ AZIONI = {
     "/tratto": lambda q, _, d: q.salva(d),
     "/tratto/ritira": lambda q, _, d: q.ritira(str(d.get("id"))),
     "/riquadro": _riquadro,
+    "/proposte": lambda q, _, d: q.proponi(d.get("riquadro"), d.get("linee")),
+    "/proposte/conferma": _conferma,
     "/traccia": _traccia,
     "/traccia/togli": lambda q, _, d: q.togli_traccia(d.get("id")),
 }

@@ -1,8 +1,10 @@
 """Il quaderno delle lezioni: tratti disegnati, riquadri finiti e tracce GPS di chi insegna.
 
 Niente si cancella davvero: un tratto ritirato resta nel file con la data del ritiro.
+Le linee proposte da un agente stanno a parte e diventano tratti solo se chi insegna le conferma.
 """
 
+import hashlib
 import itertools
 import json
 import math
@@ -97,6 +99,23 @@ def _controlla_riquadro(identificativo: object) -> None:
     controlla_posto(dove.ovest, dove.sud)
 
 
+def _da_proposta(identificativo: str, corpo: dict) -> dict:
+    """Chi conferma guarda la mappa: non dice di esserci passato."""
+    solo_vista = {"fonte": "visto", "quando": "", "percorribile": "non_so", "nota": ""}
+    return {"id": identificativo} | solo_vista | corpo
+
+
+def _controlla_dentro(identificativo: str, punti: list[list[float]]) -> None:
+    """Chi conferma un riquadro guarda solo quello: una linea che esce passerebbe non vista."""
+    dove = zona.riquadro(identificativo)
+    for est, nord in zona.in_metri(punti):
+        esigi(
+            max(abs(est - dove.ovest - zona.LATO / 2), abs(nord - dove.sud - zona.LATO / 2))
+            <= zona.LATO / 2 + 1,
+            f"Una linea esce dal riquadro {identificativo}.",
+        )
+
+
 class Quaderno:
     def __init__(self, percorso: Path):
         self.percorso = Path(percorso)
@@ -112,6 +131,9 @@ class Quaderno:
                 CREATE TABLE IF NOT EXISTS tracce(
                     id INTEGER PRIMARY KEY, caricata TEXT NOT NULL, nome TEXT NOT NULL,
                     inizio TEXT NOT NULL, corpo TEXT NOT NULL UNIQUE);
+                CREATE TABLE IF NOT EXISTS proposte(
+                    id TEXT PRIMARY KEY, riquadro TEXT NOT NULL, creata TEXT NOT NULL,
+                    decisa TEXT, corpo TEXT NOT NULL);
             """)
 
     @contextmanager
@@ -140,9 +162,67 @@ class Quaderno:
     def tratti(self) -> list[dict]:
         with self._apri() as db:
             righe = db.execute(
-                "SELECT id, creato, metri, corpo FROM tratti WHERE ritirato IS NULL ORDER BY rowid"
+                """SELECT t.id, t.creato, t.metri, json_extract(p.corpo, '$.tipo'), t.corpo
+                FROM tratti t LEFT JOIN proposte p ON p.id = t.id
+                WHERE t.ritirato IS NULL ORDER BY t.rowid"""
             ).fetchall()
-        return [{"id": i, "creato": c, "metri": m} | json.loads(corpo) for i, c, m, corpo in righe]
+        return [
+            {"id": i, "creato": c, "metri": m, "proposta": p} | json.loads(corpo)
+            for i, c, m, p, corpo in righe
+        ]
+
+    def proponi(self, identificativo: str, linee: list[dict]) -> None:
+        """Mette le linee al posto di quelle ancora da controllare nello stesso riquadro."""
+        _controlla_riquadro(identificativo)
+        esigi(identificativo not in self.completi(), "Questo riquadro è già finito.")
+        esigi(isinstance(linee, list) and linee, "Non c'è nessuna linea.")
+        nuove = []
+        for linea in linee:
+            esigi(isinstance(linea, dict), "Scheda non valida.")
+            corpo = {"tipo": linea.get("tipo"), "punti": linea.get("punti")}
+            controlla(_da_proposta("0" * 32, corpo))
+            _controlla_dentro(identificativo, corpo["punti"])
+            testo = json.dumps(corpo, sort_keys=True)
+            nome = hashlib.sha256(f"{identificativo}{testo}".encode()).hexdigest()[:32]
+            nuove.append((nome, identificativo, adesso(), testo))
+        restano = ",".join("?" * len(nuove))
+        with self._apri() as db:
+            db.execute(
+                f"""DELETE FROM proposte
+                WHERE riquadro = ? AND decisa IS NULL AND id NOT IN ({restano})""",
+                (identificativo, *(n[0] for n in nuove)),
+            )
+            db.executemany("INSERT OR IGNORE INTO proposte VALUES (?, ?, ?, NULL, ?)", nuove)
+
+    def proposte(self) -> list[dict]:
+        """Le linee che aspettano chi insegna, un riquadro dopo l'altro."""
+        with self._apri() as db:
+            righe = db.execute(
+                "SELECT id, riquadro, corpo FROM proposte WHERE decisa IS NULL ORDER BY rowid"
+            ).fetchall()
+        return [{"id": i, "riquadro": r} | json.loads(corpo) for i, r, corpo in righe]
+
+    def conferma(self, identificativo: str, tipi: dict[str, str | None]) -> None:
+        """Che cos'è ogni linea proposta in un riquadro. `None` vuol dire che lì non c'è niente."""
+        with self._apri() as db:
+            righe = db.execute(
+                "SELECT id, corpo, decisa FROM proposte WHERE riquadro = ? ORDER BY rowid",
+                (identificativo,),
+            ).fetchall()
+        attese = {i for i, _, decisa in righe if decisa is None}
+        esigi(
+            isinstance(tipi, dict) and tipi and attese <= set(tipi) <= {i for i, *_ in righe},
+            "Le linee da controllare sono cambiate. Ricarica la pagina.",
+        )
+        esigi(all(t is None or t in TIPI for t in tipi.values()), "Scegli che cos'è.")
+        for i, corpo, _ in righe:
+            if tipi.get(i):
+                self.salva(_da_proposta(i, json.loads(corpo) | {"tipo": tipi[i]}))
+        with self._apri() as db:
+            db.executemany(
+                "UPDATE proposte SET decisa = ? WHERE id = ? AND decisa IS NULL",
+                [(adesso(), i) for i in tipi],
+            )
 
     def completa(self, identificativo: str, completo: bool, modo: str) -> None:
         _controlla_riquadro(identificativo)
@@ -201,13 +281,22 @@ class Quaderno:
     def unisci(self, altro: Path) -> int:
         """Aggiunge disegni e riquadri di un altro quaderno e dice quante novità ha trovato.
 
-        Un tratto ritirato da una parte resta ritirato. Le tracce GPS non si spostano.
+        Un tratto ritirato da una parte resta ritirato. Le tracce GPS non si spostano, e neanche
+        le proposte ancora da controllare.
         """
         with closing(sqlite3.connect(f"{Path(altro).absolute().as_uri()}?mode=ro", uri=True)) as db:
             tratti = db.execute("SELECT id, creato, ritirato, metri, corpo FROM tratti").fetchall()
             riquadri = db.execute("SELECT quando, id, completo, modo FROM riquadri").fetchall()
+            decise = []
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'proposte'").fetchone():
+                decise = db.execute(
+                    """SELECT id, riquadro, creata, decisa, corpo FROM proposte
+                    WHERE decisa IS NOT NULL ORDER BY rowid"""
+                ).fetchall()
         for identificativo, *_, corpo in tratti:
             controlla({"id": identificativo} | json.loads(corpo))
+        for identificativo, *_, corpo in decise:
+            controlla(_da_proposta(identificativo, json.loads(corpo)))
         for _, identificativo, *_ in riquadri:
             _controlla_riquadro(identificativo)
         with self._apri() as db:
@@ -222,6 +311,7 @@ class Quaderno:
                 WHERE NOT EXISTS (SELECT 1 FROM riquadri WHERE quando = ? AND id = ?)""",
                 [(*r, *r[:2]) for r in riquadri],
             )
+            db.executemany("INSERT OR IGNORE INTO proposte VALUES (?, ?, ?, ?, ?)", decise)
             return db.total_changes
 
     def copia(self) -> Path:

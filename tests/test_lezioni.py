@@ -148,3 +148,26 @@ def test_foto_fuori_zona_e_geoportale_fermo(tavolo, monkeypatch):
 
     monkeypatch.setattr(tessere, "foto", fermo)
     assert chiama(tavolo, "/foto/17/71244/50523")[0] == 502
+
+
+def test_confermare_le_proposte_chiude_il_riquadro(tavolo):
+    linee = [{c: tratto()[c] for c in ("tipo", "punti")}]
+    stato, dopo = chiama(tavolo, "/proposte", {"riquadro": "C4-43", "linee": linee})
+    ((p,),) = (dopo["proposte"],)
+    assert stato == 200 and (p["riquadro"], p["tipo"], dopo["completi"]) == (
+        "C4-43",
+        "sterrata",
+        {},
+    )
+    chi = {"riquadro": "C4-43", "tipi": {p["id"]: "sentiero"}}
+    for _ in range(2):
+        stato, dopo = chiama(tavolo, "/proposte/conferma", chi)
+        assert stato == 200 and dopo["proposte"] == []
+        assert dopo["completi"] == {"C4-43": "sorteggiato"}
+        assert [t["tipo"] for t in dopo["tratti"]] == ["sentiero"]
+
+
+def test_una_conferma_sbagliata_non_chiude_il_riquadro(tavolo):
+    for chi in ({"riquadro": "C4-43", "tipi": {}}, {"riquadro": "C4-43"}, {}):
+        assert chiama(tavolo, "/proposte/conferma", chi)[0] == 400
+    assert chiama(tavolo, "/stato")[1]["completi"] == {}

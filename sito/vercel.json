@@ -7,7 +7,7 @@
   },
   "rewrites": [
     {
-      "source": "/(stato|entra|lezioni\\.geojson|quaderno\\.gz|tratto|tratto/ritira|riquadro|traccia|traccia/togli)",
+      "source": "/(stato|entra|lezioni\\.geojson|quaderno\\.gz|tratto|tratto/ritira|riquadro|proposte|proposte/conferma|traccia|traccia/togli)",
       "destination": "/api/index"
     },
     { "source": "/zona", "destination": "/zona.json" },

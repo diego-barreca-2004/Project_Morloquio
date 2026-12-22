@@ -10,23 +10,32 @@ const TIPI = {
   altro: { nome: "Altro che inganna", spiega: "aratura, taglio, cavo elettrico", colore: "#5fd3f3", spessore: 4, tratteggio: "12 6 2 6" },
   incerto: { nome: "Non so", spiega: "", colore: "#ffffff", spessore: 4, tratteggio: "4 7" },
 };
+const TOLTA = { colore: "#ffffff", spessore: 2, tratteggio: "1 7" };
 const FONTI = { visto: "visto sulla mappa", passato: "percorso di persona", riferito: "riferito da chi lo conosce" };
 const PASSA = { si: "Ci si passa a piedi.", no: "Non ci si passa a piedi.", non_so: "" };
-const BOZZA = "morloquio-bozza";
+const BOZZA = "morloquio-bozza", CORREZIONI = "morloquio-correzioni";
 const NON_RISPONDE = ["127.0.0.1", "localhost"].includes(location.hostname)
   ? "Il programma non risponde. Riapri le lezioni dal terminale: il disegno resta qui."
   : "Il sito non risponde. Controlla la connessione e riprova: il disegno resta qui.";
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((el) => [el.id, el]));
 const metri = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2).replace(".", ",")} km`);
-const leggiBozza = () => {
-  try { return JSON.parse(localStorage.getItem(BOZZA)) ?? {}; } catch { return {}; }
+const ricordo = (che) => {
+  try { return JSON.parse(localStorage.getItem(che)) ?? {}; } catch { return {}; }
+};
+const ricorda = (che, dati) => {
+  try {
+    if (dati) localStorage.setItem(che, JSON.stringify(dati));
+    else localStorage.removeItem(che);
+  } catch { /* senza memoria del browser tutto vive solo in questa pagina */ }
 };
 
 // Il disegno ha un nome suo da quando nasce: se la risposta si perde e si salva di nuovo, resta uno solo.
-let zona, stato, modo = "guarda", nome = null, punti = [], scelta = null;
+let zona, stato, modo = "guarda", nome = null, punti = [], scelta = null, nascoste = false;
+const corrette = ricordo(CORREZIONI); // linea proposta: tipo scelto qui, oppure null se va tolta
 
-const mappa = L.map("mappa", { zoomControl: false, doubleClickZoom: false, preferCanvas: true, minZoom: 12, maxZoom: 20 });
+const mappa = L.map("mappa", { zoomControl: false, doubleClickZoom: false, minZoom: 12, maxZoom: 20,
+  zoomSnap: 0.5, renderer: L.canvas({ tolerance: 10 }) }); // un dito non prende una linea di 4 punti
 L.control.zoom({ zoomInTitle: "Ingrandisci", zoomOutTitle: "Rimpicciolisci" }).addTo(mappa);
 L.control.scale({ imperial: false, position: "topright" }).addTo(mappa);
 mappa.attributionControl.setPrefix(false);
@@ -35,7 +44,7 @@ const rilievo = L.tileLayer("", { maxNativeZoom: 17, maxZoom: 20, opacity: 0, at
 foto.on("tileerror", () => dici("La foto non arriva dal geoportale AGEA. Controlla la connessione, poi sposta la mappa.", true));
 
 const griglia = L.layerGroup(), finiti = L.layerGroup().addTo(mappa), tracce = L.layerGroup().addTo(mappa);
-const linee = L.layerGroup().addTo(mappa), evidenza = L.layerGroup().addTo(mappa), disegno = L.layerGroup().addTo(mappa);
+const linee = L.layerGroup().addTo(mappa), proposte = L.layerGroup().addTo(mappa), evidenza = L.layerGroup().addTo(mappa), disegno = L.layerGroup().addTo(mappa);
 
 function dici(testo, errore = false) {
   ui.messaggio.textContent = testo;
@@ -62,12 +71,18 @@ async function aggiorna(indirizzo, dati) {
 }
 
 function tratta(coordinate, tipo, gruppo) {
-  const { colore, spessore, tratteggio } = TIPI[tipo];
+  const { colore, spessore, tratteggio } = TIPI[tipo] ?? TOLTA;
   L.polyline(coordinate, { color: "#17211c", weight: spessore + 3, opacity: 0.75, interactive: false }).addTo(gruppo);
   return L.polyline(coordinate, { color: colore, weight: spessore, dashArray: tratteggio, bubblingMouseEvents: false }).addTo(gruppo);
 }
 
+// Una via nuova spesso parte da una già segnata: mentre si disegna, quella sotto non ferma il punto.
+const tocca = (linea, nuova) => linea.on("click", (e) => (modo === "disegna" ? aggiungi(e.latlng) : modo === "guarda" && scegli(nuova))).on("dblclick", finisci);
+
 const girate = (lista) => lista.map(([a, b]) => [b, a]);
+const quante = (n) => (n === 1 ? "1 linea" : `${n} linee`);
+const daControllare = (riquadro) => stato.proposte.filter((p) => p.riquadro === riquadro);
+const tipoDi = (p) => (p.id in corrette ? corrette[p.id] : p.tipo);
 
 function mostraStato() {
   for (const gruppo of [linee, finiti, tracce]) gruppo.clearLayers();
@@ -78,8 +93,9 @@ function mostraStato() {
       .bindTooltip(`${r.id} finito`, { permanent: true, direction: "center", className: "nome" }).addTo(finiti);
   }
   for (const t of stato.tratti) {
-    tratta(girate(t.punti), t.tipo, linee).on("click", () => modo === "guarda" && scegli({ tratto: t.id }));
+    tocca(tratta(girate(t.punti), t.tipo, linee), { tratto: t.id });
   }
+  mostraProposte();
   const modi = Object.values(stato.completi), conta = (m) => modi.filter((x) => x === m).length;
   ui.avanzamento.textContent = `Riquadri finiti: ${conta("scelto")} di ${zona.obiettivo.scelto} scelti da te, ${conta("sorteggiato")} di ${zona.obiettivo.sorteggiato} a caso.`;
   ui.acaso.disabled = !stato.prossimo;
@@ -93,6 +109,83 @@ function mostraStato() {
     return riga;
   }));
   mostraScelta();
+}
+
+function mostraProposte() {
+  proposte.clearLayers();
+  for (const p of stato.proposte) tocca(tratta(girate(p.punti), tipoDi(p), proposte), { riquadro: p.riquadro, proposta: p.id });
+  const pronti = new Set(stato.proposte.map((p) => p.riquadro));
+  ui.controlla.textContent = pronti.size === 1 ? "Controlla l'ultimo riquadro" : `Controlla i riquadri pronti (${pronti.size})`;
+  ui.disegna.classList.toggle("primo", !pronti.size);
+}
+
+function nascondi(si) {
+  nascoste = si;
+  for (const gruppo of [linee, proposte, evidenza]) si ? gruppo.remove() : gruppo.addTo(mappa);
+  ui.nascondi.textContent = si ? "Mostra le linee" : "Nascondi le linee";
+}
+
+function inquadra(coordinate, maxZoom) {
+  mappa.fitBounds(coordinate, { maxZoom, paddingBottomRight: [0, 100] }); // sotto c'è il cursore della foto
+}
+
+function controlla() {
+  const [prima] = stato.proposte;
+  if (!prima) return;
+  inquadra(zona.riquadri.find((r) => r.id === prima.riquadro).bordo, 18);
+  scegli({ riquadro: prima.riquadro });
+}
+
+async function conferma(riquadro) {
+  const mie = daControllare(riquadro);
+  ui["azione-scelto"].disabled = true;
+  try {
+    await aggiorna("/proposte/conferma", { riquadro, tipi: Object.fromEntries(mie.map((p) => [p.id, tipoDi(p)])) });
+    for (const p of mie) delete corrette[p.id];
+    ricorda(CORREZIONI, Object.keys(corrette).length ? corrette : null);
+    controlla();
+    dici(`Riquadro ${riquadro} finito.${stato.proposte.length ? "" : " Non ce ne sono altri da controllare."}`);
+  } catch (e) {
+    dici(e.message, true);
+  } finally {
+    ui["azione-scelto"].disabled = false;
+  }
+}
+
+function mostraRiquadroProposto(riquadro, mie) {
+  const tolte = mie.filter((p) => tipoDi(p) === null).length, incerte = mie.filter((p) => tipoDi(p) === "incerto").length;
+  L.polygon(riquadro.bordo, { color: "#ff7d1f", weight: 3, fill: false, interactive: false }).addTo(evidenza);
+  ui["nome-scelto"].textContent = `Riquadro ${riquadro.id}`;
+  ui["testo-scelto"].textContent = ["Arancione: sentieri e piste. Azzurro: inganni.",
+    incerte && `Bianco a tratti: non so, ${quante(incerte)}.`,
+    "Tocca una linea per correggerla, disegna le vie che mancano, poi conferma."].filter(Boolean).join(" ");
+  ui["azione-scelto"].textContent = `Conferma ${quante(mie.length - tolte)}${tolte ? `, togline ${tolte}` : ""}`;
+  ui["azione-scelto"].onclick = () => conferma(riquadro.id);
+  ui.passo.textContent = "Una per una";
+  ui.passo.onclick = () => guarda(mie[0]);
+}
+
+function guarda(p) {
+  inquadra(girate(p.punti), 19);
+  scegli({ riquadro: p.riquadro, proposta: p.id });
+}
+
+function mostraProposta(riquadro, mie, p) {
+  const quale = mie.indexOf(p), dopo = mie[quale + 1];
+  const torna = () => { inquadra(riquadro.bordo, 18); scegli({ riquadro: riquadro.id }); };
+  L.polyline(girate(p.punti), { color: "#ffffff", weight: 13, opacity: 0.55, interactive: false }).addTo(evidenza);
+  ui["nome-scelto"].textContent = `Linea ${quale + 1} di ${mie.length}`;
+  ui["testo-scelto"].textContent = "Se la risposta qui sotto è sbagliata, cambiala.";
+  ui["tipo-proposta"].value = tipoDi(p) ?? "";
+  ui["tipo-proposta"].onchange = () => {
+    corrette[p.id] = ui["tipo-proposta"].value || null;
+    ricorda(CORREZIONI, corrette);
+    mostraProposte();
+  };
+  ui["azione-scelto"].textContent = dopo ? "Avanti" : "Fatto";
+  ui["azione-scelto"].onclick = dopo ? () => guarda(dopo) : torna;
+  ui.passo.textContent = "Torna al riquadro";
+  ui.passo.onclick = torna;
 }
 
 function dentro(bordo, { lat, lng }) {
@@ -114,7 +207,15 @@ function mostraScelta() {
   evidenza.clearLayers();
   const tratto = scelta?.tratto && stato.tratti.find((t) => t.id === scelta.tratto);
   const riquadro = scelta?.riquadro && zona.riquadri.find((r) => r.id === scelta.riquadro);
+  const mie = riquadro ? daControllare(riquadro.id) : [], proposta = mie.find((p) => p.id === scelta.proposta);
   ui.scelto.hidden = modo !== "guarda" || !(tratto || riquadro);
+  ui.correggi.hidden = !proposta;
+  ui.giro.hidden = !mie.length;
+  ui.controlla.hidden = mie.length > 0 || !stato.proposte.length;
+  ui["azione-scelto"].classList.toggle("primo", mie.length > 0);
+  if (nascoste && !mie.length) nascondi(false);
+  if (proposta) return mostraProposta(riquadro, mie, proposta);
+  if (mie.length) return mostraRiquadroProposto(riquadro, mie);
   if (tratto) {
     L.polyline(girate(tratto.punti), { color: "#ffffff", weight: 13, opacity: 0.55, interactive: false }).addTo(evidenza);
     ui["nome-scelto"].textContent = TIPI[tratto.tipo].nome;
@@ -161,10 +262,7 @@ function mostraDisegno() {
   ui.metri.textContent = metri(lunghezza());
   ui.fine.disabled = lunghezza() < 5;
   ui.indietro.disabled = !punti.length;
-  try {
-    if (punti.length) localStorage.setItem(BOZZA, JSON.stringify({ nome, punti }));
-    else localStorage.removeItem(BOZZA);
-  } catch { /* senza memoria del browser la bozza vive solo in questa pagina */ }
+  ricorda(BOZZA, punti.length ? { nome, punti } : null);
 }
 
 function aggiungi(posto) {
@@ -245,9 +343,13 @@ for (const [valore, t] of Object.entries(TIPI)) {
   riga.lastChild.textContent = t.nome;
   if (t.spiega) riga.lastChild.append(Object.assign(document.createElement("small"), { textContent: t.spiega }));
   ui.tipi.append(riga);
+  ui["tipo-proposta"].append(new Option(t.nome, valore));
 }
+ui["tipo-proposta"].append(new Option("Niente, toglila", ""));
 
-ui.disegna.onclick = () => { nome = crypto.randomUUID().replaceAll("-", ""); scelta = null; dici(""); passa("disegna"); };
+ui.disegna.onclick = () => { nome = crypto.randomUUID().replaceAll("-", ""); scelta = scelta?.riquadro ? { riquadro: scelta.riquadro } : null; nascondi(false); dici(""); passa("disegna"); };
+ui.controlla.onclick = controlla;
+ui.nascondi.onclick = () => nascondi(!nascoste);
 ui.fine.onclick = finisci;
 ui.annulla.onclick = annulla;
 ui.riprendi.onclick = () => passa("disegna");
@@ -260,7 +362,7 @@ ui.foto.onclick = () => mescola(0);
 ui.rilievo.onclick = () => mescola(100);
 ui.acaso.onclick = () => {
   const r = zona.riquadri.find((x) => x.id === stato.prossimo);
-  mappa.fitBounds(r.bordo, { maxZoom: 18 });
+  inquadra(r.bordo, 18);
   scegli({ riquadro: r.id });
 };
 ui.gpx.onchange = async () => {
@@ -301,6 +403,7 @@ async function entra() {
 }
 window.addEventListener("hashchange", () => location.reload());
 
+nascondi(false);
 (async () => {
   try {
     zona = await chiedi("/zona");
@@ -319,10 +422,11 @@ window.addEventListener("hashchange", () => location.reload());
     mostraGriglia();
     await entra();
     await aggiorna("/stato");
-    const bozza = leggiBozza();
+    const bozza = ricordo(BOZZA);
     if (bozza.nome && !stato.tratti.some((t) => t.id === bozza.nome)) ({ nome, punti } = bozza);
     passa(punti.length ? "disegna" : "guarda");
     if (punti.length) { mappa.fitBounds(punti, { maxZoom: 18 }); dici("Ho ritrovato un disegno non salvato."); }
+    else controlla();
   } catch (e) {
     ui.avanzamento.textContent = "";
     dici(e.message, true);
