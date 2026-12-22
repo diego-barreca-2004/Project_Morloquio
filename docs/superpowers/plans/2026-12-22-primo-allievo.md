@@ -114,7 +114,7 @@ def test_margine_ricampiona_i_riquadri():
 - Produces: `Quaderno.da_ripassare(oggi: datetime) -> str | None`, `Quaderno.ripassi() -> dict[str, tuple[list[Linea], list[Linea]]]` (primo e secondo disegno, in metri).
   `Quaderno.tratti()` e `Quaderno.esporta()` restituiscono solo il primo giro. Un tratto ha il campo `giro`, 1 oppure 2. I tratti salvati prima di questa modifica valgono 1. `MODI` guadagna `"ripasso"`. `Quaderno.unisci` porta sul computer anche i ripassi fatti sul sito, che alla fine va ripubblicato.
 
-Serve a sapere quanto chi insegna va d'accordo con sé stesso: è il massimo che si può chiedere alla rete. Si ripassano 4 riquadri: 2 `scelto` e 2 `sorteggiato`, quelli finiti da almeno 24 ore che vengono prima nell'ordine sha256 di `morloquio-ripasso-1/{id}`. Durante il ripasso i vecchi disegni di quel riquadro non si vedono, nemmeno nella risposta di `/stato`.
+Serve a sapere quanto chi insegna va d'accordo con sé stesso: è il massimo che si può chiedere alla rete. Si ripassano 4 riquadri: 2 `scelto` e 2 `sorteggiato`, quelli finiti da almeno 24 ore che vengono prima nell'ordine sha256 di `morloquio-ripasso-1/{id}`. Durante il ripasso i vecchi disegni di quel riquadro non si vedono, nemmeno nella risposta di `/stato`. Lo stesso vale per le proposte: nel ripasso si disegna sempre da zero. Se il primo giro era una proposta confermata (`proposta` non vuota), l'accordo si riporta a parte, perché misura anche quanto il suggerimento ha pesato.
 
 - [ ] **Step 1: scrivi le prove**
 

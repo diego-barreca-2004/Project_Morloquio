@@ -42,7 +42,9 @@ Limite da ricordare: i voli LiDAR sono del periodo 2008-2016. Mostrano com'è fa
 
 Chi insegna disegna 20 riquadri: 10 dove conosce i sentieri, 10 decisi dal sorteggio. Sono circa 5 minuti a riquadro, quindi 1 ora e 40 in tutto. In ogni riquadro segna tutte le vie e tutto ciò che inganna. Un riquadro senza vie va bene: insegna dove non c'è niente.
 
-Almeno un giorno dopo ne ridisegna 4 senza rivedere i vecchi disegni. Così sappiamo quanto va d'accordo con sé stesso, che è il massimo che si può chiedere alla rete.
+Disegnare dal telefono è scomodo. Per questo, dove è possibile, un agente prepara le linee guardando solo la foto e il LiDAR, e chi insegna le conferma, le corregge o le toglie. Il prezzo è che chi conferma si fa influenzare: può accettare una linea che da solo non avrebbe disegnato, o non accorgersi di una che manca. Per misurarlo ogni linea ricorda se è nata da una proposta.
+
+Almeno un giorno dopo ne ridisegna 4 da zero, senza rivedere né i vecchi disegni né le proposte. Così sappiamo quanto va d'accordo con sé stesso, che è il massimo che si può chiedere alla rete, e quanto pesano i suggerimenti.
 
 **Si passa avanti quando** ci sono 20 riquadri finiti, con almeno 3 km di sentieri e piste e almeno 20 inganni. Se mancano, si aggiungono riquadri a 5 per volta.
 
@@ -60,11 +62,11 @@ Vince il più semplice, a meno che un altro lo superi con uno scarto che non sia
 
 ### Fase 3. Il ciclo automatico
 
-A ogni giro il programma fa da solo: la rete sceglie i riquadri in cui è più incerta, chi insegna li disegna, poi vede che cosa avrebbe segnato la rete e corregge i propri errori, la rete ristudia e riceve una nuova pagella. Disegnare prima di vedere la proposta evita di farsi influenzare.
+A ogni giro il programma fa da solo: la rete sceglie i riquadri in cui è più incerta, chi insegna li disegna, poi vede che cosa avrebbe segnato la rete e corregge i propri errori, la rete ristudia e riceve una nuova pagella. Qui si disegna prima di vedere la proposta, perché la proposta viene dalla rete stessa: confermarla le insegnerebbe i suoi errori.
 
 In questa fase si insegna anche la seconda domanda, «ci si passa ancora?». Le risposte vengono dai tratti percorsi di persona, dalle tracce GPS e da una prova generale dell'esame: 30 tratti a sorte da controllare sul posto nella zona delle lezioni, in una o due uscite.
 
-Il modello linguistico locale serve solo a raggruppare e raccontare gli errori. Le decisioni le prendono regole fisse e numeri.
+Il modello linguistico locale serve solo a raggruppare e raccontare gli errori. I voti li danno regole fisse e numeri, le scelte le fanno chi insegna, Claude e i modelli di OpenAI.
 
 **Si passa avanti quando** la rete va d'accordo con chi insegna quanto chi insegna va d'accordo con sé stesso, oppure quando due giri di fila migliorano meno di un punto. In più, nella prova generale almeno il 90% dei tratti proposti deve essere percorribile.
 

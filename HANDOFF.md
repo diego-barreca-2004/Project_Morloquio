@@ -1,15 +1,16 @@
 # Handoff, 22 dicembre 2026
 
-**Stato:** fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, ma non c'è ancora nessuna lezione e nessuna rete.
+**Stato:** fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, e cinque riquadri già disegnati da un agente aspettano la conferma. Non c'è ancora nessuna lezione e nessuna rete.
 
 **Prossimo passo dell'agente:** Task 1 di [docs/superpowers/plans/2026-12-22-primo-allievo.md](docs/superpowers/plans/2026-12-22-primo-allievo.md), poi in ordine fino al Task 5. Si costruiscono con dati finti e non aspettano nessuno.
 
-**Prossimo passo di chi insegna, in parallelo:** disegnare 20 riquadri sul sito, dal link personale in `privato/sito.txt`. Circa 1 ora e 40, anche a pezzi. Le lezioni arrivano qui con `uv run morloquio ritira`.
+**Prossimo passo di chi insegna, in parallelo:** aprire il link personale in `privato/sito.txt` e confermare i cinque riquadri proposti. È una prova: se il metodo va bene se ne preparano altri cinque a sorte. I 10 riquadri di posti che conosce li sceglie chi insegna. Le lezioni arrivano qui con `uv run morloquio ritira`.
 
 ## Che cosa funziona, provato
 
 - **Pagina delle lezioni.** Disegno con mouse e tastiera, scheda, riquadri scelti e a sorte, tracce GPX, bozza ritrovata dopo una chiusura, esportazione, zona d'esame chiusa, telefono, ingrandimento al 200%.
 - **Sito delle lezioni.** La stessa pagina online, provata dal vivo: ingresso con il link personale, sei salvataggi insieme senza perdite, risposta persa e ripetuta senza doppioni, disegno con le dita, ritiro sul computer.
+- **Proposte da confermare.** Un tocco conferma il riquadro e porta al successivo. Ogni linea si può correggere o togliere, le vie che mancano si disegnano. Finché non sono confermate non contano. Come si preparano: [AGENTS.md](AGENTS.md).
 - **Dati.** Mosaici LiDAR a 1 m per 1.168 riquadri. Foto 2024 mostrata a pezzi e tenuta in cache.
 - **Muro.** Il programma scarica solo dalle fonti della rete e apre i rivali solo a mappa congelata.
 - **Esame.** Sorteggio, stima e verdetto, con intervalli controllati da 500 esami simulati a ogni giro di prove.
@@ -26,7 +27,8 @@
 | La zona d'esame ha una fascia di 250 m intorno | La rete guarda anche accanto al punto che giudica |
 | 100 tratti sul posto, estratti a sorte dove le mappe non sono d'accordo | Con riquadri a sorte ne servirebbero molti di più, e due su tre sarebbero vuoti |
 | Nel dubbio il punto va al rivale | Così una vittoria regge anche davanti a chi non ci crede |
-| Il modello linguistico locale racconta gli errori, non decide | Le decisioni devono essere ripetibili |
+| Un agente disegna, chi insegna conferma | Disegnare dal telefono è scomodo. Ogni linea ricorda se è nata da una proposta, così si misura quanto influenza |
+| Il modello linguistico locale fa lavori ripetuti, non decide | Decidono chi insegna, Claude e i modelli di OpenAI, e i voti li danno regole fisse |
 
 ## Che cosa manca
 
