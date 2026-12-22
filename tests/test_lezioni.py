@@ -1,0 +1,134 @@
+import http.client
+import json
+import threading
+import uuid
+
+import pytest
+
+from morloquio import tessere, zona
+from morloquio.lezioni import FILE, Tavolo
+from morloquio.quaderno import Quaderno
+
+ORDINE = ("C4-43", "C4-44")
+
+
+@pytest.fixture
+def tavolo(tmp_path):
+    with Tavolo(0, Quaderno(tmp_path / "q.sqlite3"), ORDINE) as server:
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        yield server
+        server.shutdown()
+
+
+def chiama(tavolo, percorso, dati=None, **testate):
+    casa = f"127.0.0.1:{tavolo.server_port}"
+    collegamento = http.client.HTTPConnection(casa, timeout=10)
+    base = {"Host": casa}
+    if dati is not None:
+        base |= {"Origin": f"http://{casa}", "Content-Type": "application/json"}
+    corpo = dati if isinstance(dati, bytes | None) else json.dumps(dati).encode()
+    collegamento.request("POST" if dati is not None else "GET", percorso, corpo, base | testate)
+    risposta = collegamento.getresponse()
+    contenuto = risposta.read()
+    collegamento.close()
+    if risposta.headers.get_content_type() in ("application/json", "application/geo+json"):
+        contenuto = json.loads(contenuto)
+    return risposta.status, contenuto
+
+
+def tratto(riquadro="C4-43", **cambi):
+    r = zona.riquadro(riquadro)
+    punti = zona.in_gradi([(r.ovest + 20, r.sud + 20), (r.ovest + 90, r.sud + 60)])
+    return {
+        "id": uuid.uuid4().hex,
+        "tipo": "sterrata",
+        "fonte": "visto",
+        "quando": "",
+        "percorribile": "non_so",
+        "nota": "",
+        "punti": [list(p) for p in punti],
+    } | cambi
+
+
+def test_pagine_e_zona(tavolo):
+    for percorso in FILE:
+        assert chiama(tavolo, percorso)[0] == 200
+    stato, z = chiama(tavolo, "/zona")
+    assert stato == 200 and {b["id"] for b in z["esame"]} == zona.esame()
+    assert [r["id"] for r in z["riquadri"]] == [r.id for r in zona.lezioni()]
+
+
+def test_giro_completo(tavolo):
+    d = tratto()
+    stato, dopo = chiama(tavolo, "/tratto", d)
+    assert stato == 200 and [t["id"] for t in dopo["tratti"]] == [d["id"]]
+    assert chiama(tavolo, "/lezioni.geojson")[1]["features"][0]["id"] == d["id"]
+    assert chiama(tavolo, "/tratto/ritira", {"id": d["id"]})[1]["tratti"] == []
+
+
+def test_il_sorteggio_lo_decide_il_programma(tavolo):
+    assert chiama(tavolo, "/stato")[1]["prossimo"] == "C4-43"
+    chiama(tavolo, "/riquadro", {"id": "C4-44", "completo": True})
+    _, dopo = chiama(tavolo, "/riquadro", {"id": "C4-43", "completo": True})
+    assert dopo["completi"] == {"C4-44": "scelto", "C4-43": "sorteggiato"}
+    assert dopo["prossimo"] is None
+
+
+def test_traccia_gpx_solo_propria(tavolo):
+    gpx = (
+        '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
+        '<trkpt lat="38.07" lon="15.67"/><trkpt lat="38.071" lon="15.671"/></trkseg></trk></gpx>'
+    )
+    d = {"nome": "giro.gpx", "contenuto": gpx}
+    assert chiama(tavolo, "/traccia", d)[0] == 400
+    stato, dopo = chiama(tavolo, "/traccia", d | {"mia": True})
+    assert stato == 200 and dopo["tracce"][0]["nome"] == "giro.gpx"
+    assert "tracce" not in chiama(tavolo, "/lezioni.geojson")[1]
+    assert chiama(tavolo, "/traccia/togli", {"id": dopo["tracce"][0]["id"]})[1]["tracce"] == []
+
+
+@pytest.mark.parametrize(
+    ("percorso", "dati", "atteso"),
+    [
+        ("/tratto", b"{", 400),
+        ("/tratto", b"\xff", 400),
+        ("/tratto", b"[" * 100_000, 400),
+        ("/tratto", [], 400),
+        ("/tratto", {}, 400),
+        ("/tratto", tratto(tipo=["sentiero"]), 400),
+        ("/riquadro", {}, 400),
+        ("/riquadro", {"id": 7, "completo": True}, 400),
+        ("/riquadro", {"id": "C5-1", "completo": True}, 400),
+        ("/traccia", {"nome": "a", "contenuto": "ciao", "mia": True}, 400),
+        ("/traccia/togli", {"id": [1]}, 400),
+        ("/boh", {}, 404),
+    ],
+)
+def test_richieste_sbagliate(tavolo, percorso, dati, atteso):
+    stato, corpo = chiama(tavolo, percorso, dati)
+    assert stato == atteso and corpo["errore"]
+    assert chiama(tavolo, "/stato")[1]["tratti"] == []
+
+
+def test_altri_siti_non_possono_leggere_ne_scrivere(tavolo):
+    assert chiama(tavolo, "/stato", Host="esempio.it")[0] == 403
+    assert chiama(tavolo, "/tratto", tratto(), Origin="http://esempio.it")[0] == 403
+    assert chiama(tavolo, "/tratto", tratto(), **{"Content-Type": "text/plain"})[0] == 403
+    assert chiama(tavolo, "/tratto", b"", **{"Content-Length": "99999999"})[0] == 413
+
+
+@pytest.mark.parametrize(
+    "percorso", ["/foto/17/1", "/foto/17/1/../2", "/foto/a/1/2", "/rilievo/-1/2/3", "/../README.md"]
+)
+def test_indirizzi_inventati(tavolo, percorso):
+    assert chiama(tavolo, percorso)[0] == 404
+
+
+def test_foto_fuori_zona_e_geoportale_fermo(tavolo, monkeypatch):
+    assert chiama(tavolo, "/foto/17/0/0") == (200, tessere.VUOTA)
+
+    def fermo(*_):
+        raise tessere.FotoNonDisponibile("spento")
+
+    monkeypatch.setattr(tessere, "foto", fermo)
+    assert chiama(tavolo, "/foto/17/71244/50523")[0] == 502

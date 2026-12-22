@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Morloquio: le lezioni</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/lezioni.css">
+  <script defer src="/leaflet/leaflet.js"></script>
+  <script defer src="/lezioni.js"></script>
+</head>
+<body>
+<main>
+  <div id="cornice">
+    <div id="mappa" aria-label="Mappa. Frecce per spostarti, più e meno per lo zoom."></div>
+    <div id="mirino" hidden></div>
+    <div id="viste">
+      <button type="button" id="foto" aria-pressed="true">Foto 2024</button>
+      <input type="range" id="misto" min="0" max="100" value="0" aria-label="Passa dalla foto al rilievo">
+      <button type="button" id="rilievo" aria-pressed="false">Rilievo LiDAR</button>
+    </div>
+  </div>
+
+  <aside>
+    <h1>Morloquio</h1>
+    <p id="avanzamento">Carico la zona…</p>
+
+    <section id="guarda" hidden>
+      <button type="button" class="primo" id="disegna">Disegna una via</button>
+      <button type="button" id="acaso">Portami a un riquadro a caso</button>
+      <label class="file">Carica una traccia GPX tua<input type="file" id="gpx" accept=".gpx"></label>
+      <ul id="tracce"></ul>
+    </section>
+
+    <section id="disegno" hidden aria-labelledby="titolo-disegno">
+      <h2 id="titolo-disegno">Clicca lungo la via</h2>
+      <p>Doppio clic per finire. <strong id="metri">0 m</strong></p>
+      <button type="button" class="primo" id="fine">Fine</button>
+      <div class="coppia">
+        <button type="button" id="indietro">Togli l'ultimo punto</button>
+        <button type="button" id="centro">Punto nel mirino</button>
+      </div>
+      <button type="button" class="tenue" id="annulla">Annulla il disegno</button>
+    </section>
+
+    <form id="scheda" hidden novalidate>
+      <h2>Che cos'è?</h2>
+      <fieldset id="tipi"><legend class="nascosto">Tipo</legend></fieldset>
+      <fieldset id="fonti">
+        <legend>Come lo sai?</legend>
+        <label><input type="radio" name="fonte" value="visto" checked>Lo vedo qui</label>
+        <label><input type="radio" name="fonte" value="passato">Ci sono passato</label>
+        <label><input type="radio" name="fonte" value="riferito">Me l'ha detto chi lo conosce</label>
+      </fieldset>
+      <label id="data" hidden>Mese e anno del passaggio
+        <input type="month" name="quando" min="1950-01" placeholder="2026-05"></label>
+      <fieldset id="passaggio" hidden>
+        <legend>Ci si passa a piedi?</legend>
+        <label><input type="radio" name="percorribile" value="si">Sì</label>
+        <label><input type="radio" name="percorribile" value="no">No</label>
+        <label><input type="radio" name="percorribile" value="non_so" checked>Non so</label>
+      </fieldset>
+      <label>Nota facoltativa
+        <textarea name="nota" rows="2" maxlength="500" placeholder="Da cosa l'hai riconosciuto?"></textarea></label>
+      <button class="primo" id="salva">Salva</button>
+      <button type="button" class="tenue" id="riprendi">Torna al disegno</button>
+    </form>
+
+    <section id="scelto" hidden aria-live="polite">
+      <h2 id="nome-scelto"></h2>
+      <p id="testo-scelto"></p>
+      <button type="button" id="azione-scelto"></button>
+    </section>
+
+    <p id="messaggio" role="status"></p>
+
+    <details>
+      <summary>Come si insegna</summary>
+      <ol>
+        <li>Vai su un sentiero che conosci e disegnalo. Sposta il cursore in basso per vederlo nella foto e nel rilievo.</li>
+        <li>Nello stesso riquadro segna tutte le altre vie, e anche ciò che inganna: fossi, muretti, terrazze.</li>
+        <li>Clicca il riquadro e premi «È finito». Così la rete impara anche dove non c'è niente.</li>
+      </ol>
+      <p>Tasti: <kbd>D</kbd> disegna, <kbd>Invio</kbd> punto nel mirino, <kbd>Backspace</kbd> toglie l'ultimo, <kbd>F</kbd> finisce, <kbd>Esc</kbd> annulla, <kbd>R</kbd> cambia vista.</p>
+    </details>
+    <a id="esporta" href="/lezioni.geojson" download>Scarica le lezioni</a>
+  </aside>
+</main>
+</body>
+</html>

@@ -1,0 +1,71 @@
+# Ogni dato del progetto, con la licenza e l'unico uso permesso. Lo fa rispettare morloquio/muro.py.
+#
+#   rete       la rete può guardarlo e impararci
+#   confronto  mappa aperta di un rivale: si apre solo a mappa nostra congelata, per il voto
+#   occhio     mappa chiusa di un rivale: la guarda una persona nel suo browser, a mappa congelata.
+#              Mai scaricata, fotografata, ricalcata, copiata o letta da un programma.
+
+[pst]
+nome = "LiDAR a 1 m del Piano straordinario di telerilevamento"
+autore = "Ministero dell'Ambiente e della Sicurezza Energetica"
+licenza = "CC-BY-4.0"
+prova = "https://gn.mase.gov.it/portale/distribuzione-dati-pst"
+uso = "rete"
+siti = ["sim.mase.gov.it", "gis.platform.sim.mase.gov.it"]
+
+[agea]
+nome = "Ortofoto 2024 a 20 cm"
+autore = "AGEA, Agenzia per le Erogazioni in Agricoltura"
+licenza = "CC-BY-4.0"
+prova = "https://geoportale.agea.gov.it/legal-notes"
+uso = "rete"
+siti = ["geoportale.agea.gov.it"]
+
+[osm]
+nome = "OpenStreetMap"
+autore = "Contributori di OpenStreetMap"
+licenza = "ODbL-1.0"
+prova = "https://www.openstreetmap.org/copyright"
+uso = "confronto"
+
+[meta]
+nome = "Strade trovate dalla rete di Meta (Map With AI, Rapid)"
+autore = "Meta"
+licenza = "MIT"
+prova = "https://github.com/facebookmicrosites/Open-Mapping-At-Facebook/wiki/FAQ"
+uso = "confronto"
+
+[microsoft]
+nome = "Road Detections"
+autore = "Microsoft"
+licenza = "ODbL-1.0"
+prova = "https://github.com/microsoft/RoadDetections"
+uso = "confronto"
+
+[google_maps]
+nome = "Google Maps"
+autore = "Google"
+licenza = "chiusa"
+prova = "https://www.google.com/help/terms_maps/"
+uso = "occhio"
+
+[strava]
+nome = "Heatmap di Strava"
+autore = "Strava"
+licenza = "chiusa"
+prova = "https://www.strava.com/legal/terms"
+uso = "occhio"
+
+[wikiloc]
+nome = "Wikiloc"
+autore = "Wikiloc Outdoor"
+licenza = "chiusa"
+prova = "https://www.wikiloc.com/wikiloc/terms_en.html"
+uso = "occhio"
+
+[komoot]
+nome = "Komoot"
+autore = "Komoot"
+licenza = "chiusa"
+prova = "https://www.komoot.com/terms-of-service"
+uso = "occhio"

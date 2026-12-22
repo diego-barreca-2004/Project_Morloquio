@@ -1,0 +1,32 @@
+"""Comandi: `morloquio lezioni` apre il tavolo, `morloquio prepara` costruisce i mosaici LiDAR."""
+
+import argparse
+from pathlib import Path
+
+
+def main(argomenti: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="morloquio", description=__doc__)
+    comandi = parser.add_subparsers(dest="comando", required=True)
+    lezioni = comandi.add_parser("lezioni", help="apre la pagina in cui si disegnano i sentieri")
+    lezioni.add_argument("--porta", type=int, default=8769)
+    lezioni.add_argument("--senza-browser", action="store_true")
+    prepara = comandi.add_parser(
+        "prepara", help="unisce i fogli LiDAR del ministero in due mosaici"
+    )
+    prepara.add_argument("fogli", type=Path, help="cartella con dtm_1x1 e dsm_first_1x1")
+    scelta = parser.parse_args(argomenti)
+
+    if scelta.comando == "lezioni":
+        from morloquio.lezioni import apri
+
+        return apri(scelta.porta, not scelta.senza_browser)
+
+    from morloquio.dati import PRONTI, prepara
+
+    for nome, rotti in prepara(scelta.fogli).items():
+        print(f"{PRONTI / nome}.tif pronto. Fogli illeggibili: {', '.join(rotti) or 'nessuno'}.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

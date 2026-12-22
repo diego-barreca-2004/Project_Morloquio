@@ -1,0 +1,204 @@
+"""Il quaderno delle lezioni: tratti disegnati, riquadri finiti e tracce GPS di chi insegna.
+
+Niente si cancella davvero: un tratto ritirato resta nel file con la data del ritiro.
+"""
+
+import itertools
+import json
+import math
+import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from morloquio import zona
+
+VIE = ("sentiero", "sterrata", "asfalto")
+INGANNI = ("fosso", "muretto", "altro")
+TIPI = (*VIE, *INGANNI, "incerto")
+FONTI = ("visto", "passato", "riferito")
+PERCORRIBILE = ("si", "no", "non_so")
+MODI = ("scelto", "sorteggiato")
+CAMPI = ("tipo", "fonte", "quando", "percorribile", "nota", "punti")
+METRI = (5, 5_000)
+COPIE = 20
+
+
+class Rifiuto(ValueError):
+    """Il dato non si può salvare. Il messaggio è per chi disegna."""
+
+
+def esigi(condizione: object, messaggio: str) -> None:
+    if not condizione:
+        raise Rifiuto(messaggio)
+
+
+def adesso() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+def _numero(valore: object) -> bool:
+    return type(valore) in (int, float) and math.isfinite(valore)
+
+
+def _controlla_linea(punti: object) -> float:
+    """Lunghezza in metri di una linea valida, tutta dentro la zona delle lezioni."""
+    esigi(isinstance(punti, list) and 2 <= len(punti) <= 2_000, "Servono da 2 a 2.000 punti.")
+    esigi(
+        all(isinstance(p, list) and len(p) == 2 and all(map(_numero, p)) for p in punti),
+        "Coordinate non valide.",
+    )
+    esigi(all(abs(p[0]) <= 180 and abs(p[1]) < 85 for p in punti), "Coordinate non valide.")
+    metri = zona.in_metri(punti)
+    lunghezza = sum(math.dist(a, b) for a, b in itertools.pairwise(metri))
+    esigi(METRI[0] <= lunghezza <= METRI[1], "Un tratto va da 5 metri a 5 chilometri.")
+    for a, b in itertools.pairwise(metri):
+        passi = max(1, math.ceil(math.dist(a, b) / 10))
+        for i in range(passi + 1):
+            t = i / passi
+            controlla_posto(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    return lunghezza
+
+
+def controlla_posto(est: float, nord: float) -> zona.Riquadro:
+    dove = zona.riquadro_in(est, nord)
+    esigi(dove, "Sei fuori dalla zona di lavoro.")
+    esigi(not zona.sigillato(est, nord), "Questa zona è sigillata per l'esame.")
+    return dove
+
+
+def controlla(d: dict) -> float:
+    esigi(
+        isinstance(d.get("id"), str) and re.fullmatch("[0-9a-f]{32}", d["id"]), "Scheda non valida."
+    )
+    esigi(d.get("tipo") in TIPI, "Scegli che cos'è.")
+    esigi(d.get("fonte") in FONTI, "Scegli come lo sai.")
+    esigi(d.get("percorribile") in PERCORRIBILE, "Indica se ci si passa a piedi.")
+    esigi(isinstance(d.get("nota"), str) and len(d["nota"]) <= 500, "La nota è troppo lunga.")
+    if d["fonte"] == "passato":
+        quando = str(d.get("quando"))
+        esigi(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", quando), "Indica mese e anno del passaggio.")
+        esigi("1950-01" <= quando <= adesso()[:7], "La data del passaggio non è possibile.")
+    else:
+        esigi(d.get("quando") == "", "La data serve solo se ci sei passato.")
+    if d["percorribile"] != "non_so":
+        esigi(d["fonte"] != "visto", "Se lo vedi soltanto, non puoi sapere se ci si passa.")
+        esigi(d["tipo"] in VIE, "Solo di una via si può dire se ci si passa.")
+    return _controlla_linea(d.get("punti"))
+
+
+class Quaderno:
+    def __init__(self, percorso: Path):
+        self.percorso = Path(percorso)
+        self.percorso.parent.mkdir(parents=True, exist_ok=True)
+        with self._apri() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS tratti(
+                    id TEXT PRIMARY KEY, creato TEXT NOT NULL, ritirato TEXT,
+                    metri REAL NOT NULL, corpo TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS riquadri(
+                    quando TEXT NOT NULL, id TEXT NOT NULL, completo INTEGER NOT NULL,
+                    modo TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS tracce(
+                    id INTEGER PRIMARY KEY, caricata TEXT NOT NULL, nome TEXT NOT NULL,
+                    inizio TEXT NOT NULL, corpo TEXT NOT NULL UNIQUE);
+            """)
+
+    @contextmanager
+    def _apri(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.percorso)) as db, db:
+            yield db
+
+    def salva(self, d: dict) -> None:
+        metri = controlla(d)
+        corpo = json.dumps({c: d[c] for c in CAMPI}, sort_keys=True, ensure_ascii=False)
+        with self._apri() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO tratti VALUES (?, ?, NULL, ?, ?)",
+                (d["id"], adesso(), metri, corpo),
+            )
+            scritto = db.execute("SELECT corpo FROM tratti WHERE id = ?", (d["id"],)).fetchone()[0]
+        esigi(scritto == corpo, "Questo tratto è già salvato con dati diversi. Ricarica la pagina.")
+
+    def ritira(self, identificativo: str) -> None:
+        with self._apri() as db:
+            db.execute(
+                "UPDATE tratti SET ritirato = ? WHERE id = ? AND ritirato IS NULL",
+                (adesso(), identificativo),
+            )
+
+    def tratti(self) -> list[dict]:
+        with self._apri() as db:
+            righe = db.execute(
+                "SELECT id, creato, metri, corpo FROM tratti WHERE ritirato IS NULL ORDER BY rowid"
+            ).fetchall()
+        return [{"id": i, "creato": c, "metri": m} | json.loads(corpo) for i, c, m, corpo in righe]
+
+    def completa(self, identificativo: str, completo: bool, modo: str) -> None:
+        try:
+            dove = zona.riquadro(identificativo)
+        except (TypeError, ValueError) as errore:
+            raise Rifiuto("Riquadro sconosciuto.") from errore
+        controlla_posto(dove.ovest, dove.sud)
+        esigi(isinstance(completo, bool) and modo in MODI, "Scheda non valida.")
+        with self._apri() as db:
+            db.execute(
+                "INSERT INTO riquadri VALUES (?, ?, ?, ?)",
+                (adesso(), identificativo, completo, modo),
+            )
+
+    def completi(self) -> dict[str, str]:
+        """Riquadri finiti, con il modo in cui sono stati scelti."""
+        with self._apri() as db:
+            righe = db.execute("SELECT id, completo, modo FROM riquadri ORDER BY rowid").fetchall()
+        ultimo = {identificativo: (completo, modo) for identificativo, completo, modo in righe}
+        return {i: modo for i, (completo, modo) in ultimo.items() if completo}
+
+    def aggiungi_traccia(self, nome: str, inizio: str, linee: list[list[list[float]]]) -> None:
+        with self._apri() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO tracce(caricata, nome, inizio, corpo) VALUES (?, ?, ?, ?)",
+                (adesso(), nome, inizio, json.dumps(linee)),
+            )
+
+    def tracce(self) -> list[dict]:
+        with self._apri() as db:
+            righe = db.execute("SELECT id, nome, inizio, corpo FROM tracce ORDER BY id").fetchall()
+        return [{"id": i, "nome": n, "inizio": s, "linee": json.loads(c)} for i, n, s, c in righe]
+
+    def togli_traccia(self, identificativo: int) -> None:
+        esigi(type(identificativo) is int, "Traccia sconosciuta.")
+        with self._apri() as db:
+            db.execute("DELETE FROM tracce WHERE id = ?", (identificativo,))
+
+    def esporta(self) -> dict:
+        """GeoJSON per l'addestramento. Le tracce GPS sono dati personali e restano fuori."""
+        elementi = []
+        for d in self.tratti():
+            punti = d.pop("punti")
+            elementi.append(
+                {
+                    "type": "Feature",
+                    "id": d.pop("id"),
+                    "geometry": {"type": "LineString", "coordinates": punti},
+                    "properties": d,
+                }
+            )
+        return {
+            "type": "FeatureCollection",
+            "features": elementi,
+            "riquadri_completi": self.completi(),
+        }
+
+    def copia(self) -> Path:
+        """Copia di sicurezza accanto al quaderno. Restano le ultime 20."""
+        cartella = self.percorso.parent / "copie"
+        cartella.mkdir(exist_ok=True)
+        destinazione = cartella / f"quaderno-{adesso().replace(':', '')}.sqlite3"
+        with self._apri() as origine, closing(sqlite3.connect(destinazione)) as copia:
+            origine.backup(copia)
+        for vecchia in sorted(cartella.glob("quaderno-*.sqlite3"))[:-COPIE]:
+            vecchia.unlink()
+        return destinazione

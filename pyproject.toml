@@ -1,0 +1,39 @@
+[project]
+name = "morloquio"
+version = "0.1.0"
+description = "Ricerca aperta sui sentieri percorribili"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "numpy>=2.2",
+    "pillow>=11",
+    "rasterio>=1.4",
+    "scipy>=1.15",
+]
+
+[project.scripts]
+morloquio = "morloquio.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.9"]
+pagina = [
+    "playwright>=1.63",
+]
+ricerca = ["geopandas>=1.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
