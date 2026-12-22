@@ -1,0 +1,189 @@
+"""Dal quaderno e dai mosaici UTM a una lezione sulla griglia di mezzo metro."""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from itertools import pairwise
+from pathlib import Path
+
+import numpy as np
+import rasterio
+from rasterio.transform import Affine, from_origin
+from scipy import ndimage
+
+from morloquio import zona
+from morloquio.pagella import Linea
+from morloquio.quaderno import INGANNI, controlla_posto
+
+PASSO = 0.5
+CONTORNO = 64
+LATO = zona.LATO + 2 * CONTORNO
+CLASSI = ("niente", "naturale", "asfalto")
+TERRENO = ("pendenza", "cavita", "ripiano", "locale", "vegetazione")
+ANGOLI = np.arange(12) * np.pi / 12
+
+
+@dataclass
+class Esempio:
+    riquadro: zona.Riquadro
+    griglia: Affine
+    terreno: np.ndarray
+    foto: np.ndarray | None
+    bersaglio: np.ndarray
+    peso: np.ndarray
+    disegni: tuple[Linea, ...] = ()
+    direzione: np.ndarray | None = None
+    valido: np.ndarray | None = None
+
+
+def _leggi(percorso, r, passo=1, bande=1):
+    """Spezza il contorno prima della lettura per non aprire pixel sigillati."""
+    lato = int(LATO / passo)
+    dati = np.full((bande, lato, lato), np.nan, "float32")
+    tagli = (0, CONTORNO, LATO - CONTORNO, LATO)
+    with rasterio.open(percorso) as foglio:
+        if foglio.crs != zona.CRS or foglio.res != (passo, passo):
+            raise ValueError(f"{r.id}: controlla griglia e coordinate di {percorso.name}.")
+        for a, b in pairwise(tagli):
+            for c, d in pairwise(tagli):
+                x, y = r.ovest - CONTORNO + c, r.nord + CONTORNO - a
+                if zona.sigillato(x, y - 1):
+                    continue
+                finestra = foglio.window(x, y - (b - a), x + (d - c), y)
+                pezzo = foglio.read(
+                    list(range(1, bande + 1)),
+                    window=finestra,
+                    boundless=True,
+                    masked=True,
+                    out_dtype="float32",
+                )
+                dati[:, int(a / passo) : int(b / passo), int(c / passo) : int(d / passo)] = (
+                    pezzo.filled(np.nan)
+                )
+    return dati
+
+
+def _nucleo(angolo):
+    t = np.arange(-10, 11)
+    nucleo = np.zeros((21, 21))
+    y, x = np.rint(np.outer([np.sin(angolo), np.cos(angolo)], t)).astype(int)
+    np.add.at(nucleo, (10 + y, 10 + x), 1 / 21)
+    return nucleo
+
+
+NUCLEI = tuple(map(_nucleo, ANGOLI))
+
+
+def _rilievo(z, superficie, valido):
+    # Il vicino valido evita di creare un precipizio artificiale al bordo di un buco.
+    if not valido.all():
+        indici = ndimage.distance_transform_edt(
+            ~valido, return_distances=False, return_indices=True
+        )
+        z = z[tuple(indici)]
+    pendenza = np.degrees(np.arctan(np.hypot(*np.gradient(z)))) / 45
+    cavita = np.full_like(z, -np.inf)
+    ripiano = np.zeros_like(z)
+    direzione = np.zeros(z.shape, "uint8")
+    for i, nucleo in enumerate(NUCLEI):
+        centro = ndimage.convolve(z, nucleo)
+        normale = np.array([np.cos(ANGOLI[i]), -np.sin(ANGOLI[i])])
+
+        def striscia(metri, centro=centro, normale=normale):
+            return ndimage.shift(centro, metri * normale, order=1, mode="nearest")
+
+        a, b = striscia(-3), striscia(3)
+        differenza = (a + b) / 2 - centro
+        meglio = differenza > cavita
+        direzione[meglio] = i
+        cavita[meglio] = differenza[meglio]
+        fuori = abs(a - b) / 6
+        dentro = abs(striscia(1) - striscia(-1)) / 2
+        rapporto = np.divide(dentro, fuori, out=np.ones_like(z), where=fuori > 1e-5)
+        ripiano[meglio] = (1 - rapporto[meglio]).clip(0, 1)
+    locale = z - ndimage.gaussian_filter(z, 10)
+    canali = np.stack(
+        [
+            pendenza,
+            cavita.clip(-0.5, 0.5) / 0.5,
+            ripiano,
+            locale.clip(-2, 2) / 2,
+            (superficie - z).clip(0, 20) / 20,
+        ]
+    )
+    canali[:, ~valido] = 0
+    return canali.repeat(2, 1).repeat(2, 2), direzione.repeat(2, 0).repeat(2, 1)
+
+
+def _entro(linee, tipi, raggio, x, y):
+    """Distanza al segmento in metri, limitando i conti al rettangolo che lo contiene."""
+    maschera = np.zeros((len(y), len(x)), bool)
+    for tipo, punti in linee:
+        if tipo not in tipi:
+            continue
+        for (x0, y0), (x1, y1) in pairwise(punti):
+            dx, dy = x1 - x0, y1 - y0
+            if dx == dy == 0:
+                continue
+            colonne = np.flatnonzero((x >= min(x0, x1) - raggio) & (x <= max(x0, x1) + raggio))
+            righe = np.flatnonzero((y >= min(y0, y1) - raggio) & (y <= max(y0, y1) + raggio))
+            if not colonne.size or not righe.size:
+                continue
+            u, v = x[colonne] - x0, y[righe, None] - y0
+            t = ((u * dx + v * dy) / (dx * dx + dy * dy)).clip(0, 1)
+            maschera[np.ix_(righe, colonne)] |= (u - t * dx) ** 2 + (v - t * dy) ** 2 <= raggio**2
+    return maschera
+
+
+def _etichette(griglia, disegni, completi, valido):
+    centri = np.arange(valido.shape[0]) + 0.5
+    x, y = griglia @ (centri, centri)
+    bersaglio = np.zeros(valido.shape, "uint8")
+    peso = np.zeros(valido.shape, "float32")
+    for nome in completi:
+        r = zona.riquadro(nome)
+        peso[np.ix_((y >= r.sud) & (y < r.nord), (x >= r.ovest) & (x < r.est))] = 1
+    peso[_entro(disegni, INGANNI, 3, x, y)] = 3
+    for tipo, classe, larghezza, fascia in (
+        ("sentiero", 1, 1.5, 4),
+        ("sterrata", 1, 2, 4.5),
+        ("asfalto", 2, 3, 6),
+    ):
+        peso[_entro(disegni, (tipo,), fascia, x, y)] = 0
+        bersaglio[_entro(disegni, (tipo,), larghezza, x, y)] = classe
+    peso[bersaglio > 0] = 1
+    peso[~valido | _entro(disegni, ("incerto",), 5, x, y)] = 0
+    return bersaglio, peso
+
+
+def prepara(
+    riquadro: zona.Riquadro,
+    tratti: list[dict],
+    completi: Collection[str],
+    dtm: Path,
+    dsm: Path,
+    foto: Path | None = None,
+) -> Esempio:
+    r = riquadro
+    controlla_posto(r.ovest, r.sud)
+    griglia = from_origin(r.ovest - CONTORNO, r.nord + CONTORNO, PASSO, PASSO)
+    z, superficie = _leggi(dtm, r)[0], _leggi(dsm, r)[0]
+    valido = np.isfinite(z) & np.isfinite(superficie)
+    if not valido[CONTORNO:-CONTORNO, CONTORNO:-CONTORNO].any():
+        raise ValueError(f"{r.id}: manca il LiDAR. Controlla i mosaici.")
+    terreno, direzione = _rilievo(z, superficie, valido)
+    valido = valido.repeat(2, 0).repeat(2, 1)
+    disegni = []
+    for tratto in tratti:
+        punti = np.array(zona.in_metri(tratto["punti"]))
+        if (punti.max(0) >= [r.ovest - CONTORNO - 6, r.sud - CONTORNO - 6]).all() and (
+            punti.min(0) <= [r.est + CONTORNO + 6, r.nord + CONTORNO + 6]
+        ).all():
+            disegni.append((tratto["tipo"], punti))
+    bersaglio, peso = _etichette(griglia, disegni, completi, valido)
+    rgb = None
+    if foto is not None:
+        rgb = _leggi(foto, r, PASSO, 3) / 255
+        if not np.isfinite(rgb[:, valido]).all():
+            raise ValueError(f"{r.id}: manca la foto. Controlla il mosaico.")
+        rgb[:, ~valido] = 0
+    return Esempio(r, griglia, terreno, rgb, bersaglio, peso, tuple(disegni), direzione, valido)
