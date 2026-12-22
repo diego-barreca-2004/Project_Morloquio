@@ -77,11 +77,16 @@ def somma(voti: Iterable[Voto]) -> Voto:
     return Voto(*totali.tolist())
 
 
-def intervalli(voti: Sequence[Voto], seme: int = 0, giri: int = 1000) -> dict:
-    """Intervalli al 95% ricampionando interi riquadri con reinserimento."""
+def ricampiona(voti: Sequence[Voto], seme: int = 0, giri: int = 1000) -> list[Voto]:
+    """A parità di seme e ordine, i candidati pescano gli stessi riquadri."""
     indici = np.random.default_rng(seme).integers(len(voti), size=(giri, len(voti)))
     metri = np.array([astuple(v) for v in voti]).reshape(-1, 4)
-    estratti = [Voto(*riga) for riga in metri[indici].sum(axis=1).tolist()]
+    return [Voto(*riga) for riga in metri[indici].sum(axis=1).tolist()]
+
+
+def intervalli(voti: Sequence[Voto], seme: int = 0, giri: int = 1000) -> dict:
+    """Intervalli al 95% ricampionando interi riquadri con reinserimento."""
+    estratti = ricampiona(voti, seme, giri)
     return {
         nome: np.quantile([getattr(v, nome) for v in estratti], [0.025, 0.975]).tolist()
         for nome in ("completezza", "correttezza", "f1")

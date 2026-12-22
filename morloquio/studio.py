@@ -15,7 +15,16 @@ from rasterio.transform import rowcol
 from morloquio import zona
 from morloquio.allievi import Allievo
 from morloquio.esempi import CONTORNO, Esempio
-from morloquio.pagella import NATURALI, campioni, intervalli, punti_di, somma, vicini, vota
+from morloquio.pagella import (
+    NATURALI,
+    campioni,
+    intervalli,
+    punti_di,
+    ricampiona,
+    somma,
+    vicini,
+    vota,
+)
 from morloquio.quaderno import INGANNI, controlla_posto
 from morloquio.vie import linee
 
@@ -204,14 +213,31 @@ def _valuta(crea, esempi, modi, divisioni):
                 "verifica": verifica,
             }
         )
+    a_sorte = [v for i, v in voti.items() if modi[i] == "sorteggiato"]
     return {
         "tutti": _risultato(list(voti.values())),
-        "sorteggiati": _risultato([v for i, v in voti.items() if modi[i] == "sorteggiato"]),
+        "sorteggiati": _risultato(a_sorte),
         "pieghe": dettagli,
         "inganni": inganni,
         "ambienti": ambienti,
         "secondi": perf_counter() - inizio,
-    }
+    }, a_sorte
+
+
+def _confronta(risultati):
+    candidati = {nome: dati for nome, (dati, _) in risultati.items()}
+    if "semplice" in risultati and len(risultati) > 1 and risultati["semplice"][1]:
+        base, voti = risultati["semplice"]
+        riferimento = np.array([v.f1 for v in ricampiona(voti, SEME)])
+        for nome, (dati, altri) in risultati.items():
+            if nome == "semplice":
+                continue
+            scarti = np.array([v.f1 for v in ricampiona(altri, SEME)]) - riferimento
+            dati["scarto_f1_sorteggiati"] = {
+                "differenza": dati["sorteggiati"]["f1"] - base["sorteggiati"]["f1"],
+                "intervallo": np.quantile(scarti, [0.025, 0.975]).tolist(),
+            }
+    return candidati
 
 
 def _testo(pagella):
@@ -265,6 +291,16 @@ def _testo(pagella):
             for misura, (a, b) in valori["intervalli"].items():
                 righe.append(f"- {misura.capitalize()} {valori[misura]:.1%} (da {a:.1%} a {b:.1%})")
             righe.append("")
+        if scarto := candidato.get("scarto_f1_sorteggiati"):
+            basso, alto = scarto["intervallo"]
+            righe.extend(
+                [
+                    f"F1 rispetto a semplice sui riquadri sorteggiati "
+                    f"{100 * scarto['differenza']:+.1f} punti percentuali "
+                    f"(al 95% da {100 * basso:+.1f} a {100 * alto:+.1f}).",
+                    "",
+                ]
+            )
         righe.extend(["### Errori su tutti i riquadri", ""])
         for ambiente, conteggi in candidato["ambienti"].items():
             righe.append(
@@ -301,9 +337,9 @@ def studia(
         "seme": SEME,
         "impronta": _impronta(ordinati, modi),
         "origine": {"da_proposta": origine[0], "tratti": origine[1]} if origine else None,
-        "candidati": {
-            nome: _valuta(crea, per_id, modi, divisioni) for nome, crea in candidati.items()
-        },
+        "candidati": _confronta(
+            {nome: _valuta(crea, per_id, modi, divisioni) for nome, crea in candidati.items()}
+        ),
     }
     if ripassi:
         pagella["ripassi"] = _accordo(ripassi, suggeriti or set())

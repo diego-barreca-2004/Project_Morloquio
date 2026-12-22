@@ -138,6 +138,27 @@ def test_soglia_sopra_nove_decimi_decisa_solo_sulla_verifica(lezioni, tmp_path):
         assert set(divisione["verifica"]).isdisjoint(divisione["prova"])
 
 
+def test_scarto_f1_ricampiona_gli_stessi_riquadri_a_sorte(lezioni, tmp_path):
+    lezioni[1].disegni = ()
+
+    class Alternativo(Lettore):
+        def guarda(self, e):
+            p = super().guarda(e)
+            if modi[e.riquadro.id] == "scelto":
+                p[0], p[1] = 1, 0
+            return p
+
+    modi = {
+        e.riquadro.id: ("scelto" if i % 3 == 0 else "sorteggiato") for i, e in enumerate(lezioni)
+    }
+    p = studia({"semplice": Lettore, "altro": Alternativo}, lezioni, modi, tmp_path)
+    a, b = p["candidati"].values()
+    assert a["tutti"]["f1"] != b["tutti"]["f1"]
+    assert a["sorteggiati"]["intervalli"]["f1"][0] < a["sorteggiati"]["intervalli"]["f1"][1]
+    assert b["scarto_f1_sorteggiati"] == {"differenza": 0, "intervallo": [0, 0]}
+    assert "rispetto a semplice" in (tmp_path / "pagella.md").read_text()
+
+
 def test_origine_accanto_ai_voti(lezioni, tmp_path):
     modi = {e.riquadro.id: "scelto" for e in lezioni}
     p = studia({"lettore": Lettore}, lezioni, modi, tmp_path, origine=(24, 24))
