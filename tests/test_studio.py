@@ -234,10 +234,12 @@ def test_comando_con_quaderno_finto(tmp_path, monkeypatch, sessione):
         q.completa(r.id, True, "sorteggiato")
     comando = ["studia", "--candidati", "semplice"]
     if sessione:
-        comando.extend(["--sessione", sessione])
+        comando.extend(["--sessione", sessione, "--seme", "1", "--quota", "0.5"])
     assert main(comando) == 0
     (file,) = (tmp_path / "runs").glob(f"{sessione or '????-??-??-????'}/pagella.json")
     if sessione:
+        assert json.loads(file.read_text())["seme"] == 1
+        assert json.loads(file.read_text())["quota"] == 0.5
         assert len(list(file.parent.glob("semplice/divisione-*.json"))) == 5
         assert main(comando) == 1
     risultato = json.loads(file.read_text())["candidati"]["semplice"]
@@ -316,6 +318,53 @@ def test_riprende_solo_le_divisioni_concluse_con_gli_stessi_dati(lezioni, tmp_pa
         for risultato in p["candidati"].values():
             risultato.pop("secondi")
     assert ripresa["candidati"] == intera["candidati"]
+
+
+def test_seme_anche_per_la_soglia_e_per_la_ripresa(lezioni, tmp_path):
+    avvii = []
+
+    class Controllo(Lettore):
+        def impara(self, esempi, seme):
+            avvii.append(seme)
+            super().impara(esempi, seme)
+
+    modi = {e.riquadro.id: "sorteggiato" for e in lezioni}
+    parametri = ({"lettore": Controllo}, lezioni, modi, tmp_path)
+    pagella = studia(*parametri, riprendi=True, seme=2)
+    assert avvii == [2] * 10
+    assert pagella["seme"] == 2
+    voti = pagella["candidati"]["lettore"]["voti_sorteggiati"]
+    assert set(voti) == set(modi)
+    assert sum(v["disegnati"] for v in voti.values()) == 840
+    with pytest.raises(ValueError, match="sessione"):
+        studia(*parametri, riprendi=True, seme=1)
+
+
+def test_la_curva_prova_sempre_gli_stessi_riquadri(lezioni, tmp_path, monkeypatch):
+    monkeypatch.setattr("morloquio.studio.SOGLIE", (0.5,))
+    modi = {e.riquadro.id: "sorteggiato" for e in lezioni}
+    prima = [set() for _ in range(5)]
+    for quota in (0.25, 0.5, 0.75, 1.0):
+        p = studia({"lettore": Lettore}, lezioni, modi, tmp_path / str(quota), quota=quota)
+        for n, d in enumerate(p["candidati"]["lettore"]["pieghe"]):
+            intera, prova = pieghe(RIQUADRI)[n]
+            assert d["prova"] == prova
+            assert prima[n] < set(d["studio"]) <= set(intera)
+            assert len(d["studio"]) == round(len(intera) * quota)
+            assert set(d["studio_interno"] + d["verifica"]) <= set(d["studio"])
+            prima[n] = set(d["studio"])
+
+
+def test_una_lezione_esclusa_dalla_quota_non_insegna_dal_contorno(lezioni, tmp_path):
+    from morloquio.studio import _lezioni
+
+    r = zona.riquadro("C4-28")
+    e = versante(r)
+    e.griglia = from_origin(r.est - 10, r.nord, 0.5, 0.5)
+    e.bersaglio[:, 20:] = 1
+    pochi = _lezioni({r.id: e}, [r.id], [], omessi=[zona.riquadro("C4-29")])[r.id]
+    assert not pochi.peso[:, 20:].any() and not pochi.bersaglio[:, 20:].any()
+    assert pochi.peso[:, 0].all() and e.peso.all()
 
 
 def test_sessione_solo_sotto_runs(tmp_path, monkeypatch, capsys):

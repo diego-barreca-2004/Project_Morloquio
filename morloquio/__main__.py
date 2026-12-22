@@ -33,7 +33,7 @@ def _riserva_gpu(cartella: Path):
         blocco.unlink()
 
 
-def _studia(nomi: str, sessione: str | None = None) -> int:
+def _studia(nomi: str, sessione: str | None, seme: int, quota: float) -> int:
     from morloquio import dati
 
     if sessione is not None and not sessione.replace("-", "").isalnum():
@@ -41,10 +41,10 @@ def _studia(nomi: str, sessione: str | None = None) -> int:
     richiesti = nomi.split(",")
     rete = "unet-terreno" in richiesti
     with _riserva_gpu(dati.RADICE / "runs") if rete else nullcontext():
-        return _valuta(richiesti, sessione)
+        return _valuta(richiesti, sessione, seme, quota)
 
 
-def _valuta(richiesti: list[str], sessione: str | None) -> int:
+def _valuta(richiesti: list[str], sessione: str | None, seme: int, quota: float) -> int:
     from morloquio import dati, esempi, studio, zona
     from morloquio.allievi.semplice import Semplice
     from morloquio.quaderno import Quaderno
@@ -84,6 +84,8 @@ def _valuta(richiesti: list[str], sessione: str | None) -> int:
         modi,
         uscita,
         riprendi=sessione is not None,
+        seme=seme,
+        quota=quota,
         origine=origine,
         ripassi=quaderno.ripassi(),
         suggeriti=quaderno.ripassi_con_proposte(),
@@ -110,6 +112,8 @@ def main(argomenti: list[str] | None = None) -> int:
     proponi.add_argument("file", type=Path, help="JSON con riquadri, tipi e punti in metri")
     studia = comandi.add_parser("studia", help="valuta i candidati su blocchi mai studiati")
     studia.add_argument("--candidati", default="semplice", help="nomi separati da virgole")
+    studia.add_argument("--seme", type=int, default=0, help="seme dello studio")
+    studia.add_argument("--quota", type=float, default=1.0, help="frazione delle lezioni di studio")
     studia.add_argument(
         "--sessione", help="salva o riprende le divisioni in runs/NOME", metavar="NOME"
     )
@@ -129,7 +133,7 @@ def main(argomenti: list[str] | None = None) -> int:
 
     if scelta.comando == "studia":
         try:
-            return _studia(scelta.candidati, scelta.sessione)
+            return _studia(scelta.candidati, scelta.sessione, scelta.seme, scelta.quota)
         except (ValueError, OSError) as errore:
             print(errore, file=sys.stderr)
             return 1

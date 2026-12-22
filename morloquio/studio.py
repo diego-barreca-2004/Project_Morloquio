@@ -41,6 +41,10 @@ SOGLIE = (
 )
 
 
+def _lontani(a, b):
+    return abs(a.ovest - b.ovest) > zona.LATO or abs(a.sud - b.sud) > zona.LATO
+
+
 def pieghe(riquadri: Sequence[zona.Riquadro], quante: int = 5) -> list[tuple[list[str], list[str]]]:
     blocchi = sorted({r.blocco for r in riquadri})
     if quante < 2 or len(blocchi) < 2:
@@ -50,12 +54,7 @@ def pieghe(riquadri: Sequence[zona.Riquadro], quante: int = 5) -> list[tuple[lis
         esclusi = set(blocchi[n::quante])
         prova = [r for r in riquadri if r.blocco in esclusi]
         studio = [
-            r.id
-            for r in riquadri
-            if r.blocco not in esclusi
-            and all(
-                abs(r.ovest - p.ovest) > zona.LATO or abs(r.sud - p.sud) > zona.LATO for p in prova
-            )
+            r.id for r in riquadri if r.blocco not in esclusi and all(_lontani(r, p) for p in prova)
         ]
         divisioni.append((studio, [r.id for r in prova]))
     return divisioni
@@ -81,7 +80,7 @@ def _impronta(esempi, modi):
     return impronta.hexdigest()
 
 
-def _isola(e, blocchi):
+def _isola(e, blocchi, omessi):
     """Esclude anche le misure di terreno che guardano oltre il bordo del blocco."""
     altezza, larghezza = e.peso.shape
     x, _ = e.griglia @ (np.arange(larghezza) + 0.5, 0)
@@ -92,8 +91,6 @@ def _isola(e, blocchi):
         colonne = (x >= ovest - CONTORNO) & (x < ovest + zona.BLOCCO + CONTORNO)
         righe = (y >= sud - CONTORNO) & (y < sud + zona.BLOCCO + CONTORNO)
         esclusi[np.ix_(righe, colonne)] = True
-    if not esclusi.any():
-        return e
 
     def oscura(dati):
         if dati is None:
@@ -102,30 +99,53 @@ def _isola(e, blocchi):
         copia[..., esclusi] = 0
         return copia
 
-    return replace(
-        e,
-        terreno=oscura(e.terreno),
-        foto=oscura(e.foto),
-        direzione=oscura(e.direzione),
-        bersaglio=oscura(e.bersaglio),
-        peso=oscura(e.peso),
-        valido=~esclusi if e.valido is None else e.valido & ~esclusi,
-    )
+    if esclusi.any():
+        e = replace(
+            e,
+            terreno=oscura(e.terreno),
+            foto=oscura(e.foto),
+            direzione=oscura(e.direzione),
+            valido=~esclusi if e.valido is None else e.valido & ~esclusi,
+        )
+    # Un disegno omesso può pesare fino a 6 m oltre il bordo (fascia dell'asfalto).
+    for r in omessi:
+        colonne = (x >= r.ovest - 6) & (x < r.est + 6)
+        righe = (y >= r.sud - 6) & (y < r.nord + 6)
+        esclusi[np.ix_(righe, colonne)] = True
+    if esclusi.any():
+        e = replace(e, bersaglio=oscura(e.bersaglio), peso=oscura(e.peso))
+    return e
 
 
-def _lezioni(esempi, studio, prova):
+def _lezioni(esempi, studio, prova, omessi=()):
     esclusi = {esempi[i].riquadro.blocco for i in prova}
-    return {i: replace(_isola(esempi[i], esclusi), disegni=()) for i in studio}
+    return {i: replace(_isola(esempi[i], esclusi, omessi), disegni=()) for i in studio}
 
 
-def _soglia(crea, esempi, studio):
+def _riduci(studio, quota, seme):
+    if quota == 1:
+        return studio, []
+    ordine = list(studio)
+    np.random.default_rng(seme).shuffle(ordine)
+    # Anche la quota minima deve permettere una verifica interna su un altro blocco.
+    primo = zona.riquadro(ordine[0])
+    for n, i in enumerate(ordine[1:], 1):
+        altro = zona.riquadro(i)
+        if primo.blocco != altro.blocco and _lontani(primo, altro):
+            ordine[1], ordine[n] = ordine[n], ordine[1]
+            break
+    limite = max(2, round(len(studio) * quota))
+    return sorted(ordine[:limite]), [zona.riquadro(i) for i in ordine[limite:]]
+
+
+def _soglia(crea, esempi, studio, seme=SEME):
     for interni, verifica in pieghe([esempi[i].riquadro for i in studio]):
         if interni and verifica:
             break
     else:
         raise ValueError("Completa altri riquadri lontani fra loro per scegliere la soglia.")
     allievo = crea()
-    allievo.impara(list(_lezioni(studio, interni, verifica).values()), SEME)
+    allievo.impara(list(_lezioni(studio, interni, verifica).values()), seme)
     voti = {s: [] for s in SOGLIE}
     for i in verifica:
         e = esempi[i]
@@ -189,9 +209,9 @@ def _errori(e, trovate, ambienti, inganni):
                     inganni[nome] += int(np.count_nonzero(vicini(sbagliati, inganno, 5)))
 
 
-def _firma(ordinati, versione, impronta, candidati):
+def _firma(ordinati, versione, impronta, candidati, seme, quota):
     # L'impronta pubblica identifica le lezioni, ma i mosaici possono essere cambiati.
-    h = hashlib.sha256(str((versione, impronta, SEME, list(candidati))).encode())
+    h = hashlib.sha256(str((versione, impronta, seme, quota, list(candidati))).encode())
     for e in ordinati:
         h.update(str(e.griglia[:]).encode())
         for dati in (e.terreno, e.foto, e.direzione, e.valido):
@@ -211,13 +231,13 @@ def _salva(percorso, dati):
         percorso.hardlink_to(file.name)
 
 
-def _valuta(crea, esempi, modi, divisioni, cartella=None, firma=None):
+def _valuta(crea, esempi, modi, divisioni, cartella, firma, seme, quota):
     secondi = 0
     voti = {}
     dettagli = []
     inganni = dict.fromkeys(INGANNI, 0)
     ambienti = {nome: {"mancanti": 0, "falsi": 0} for nome in ("bosco", "aperto")}
-    for n, (studio, prova) in enumerate(divisioni, 1):
+    for n, (disponibili, prova) in enumerate(divisioni, 1):
         if cartella:
             percorso = cartella / f"divisione-{n}.json"
             if percorso.exists():
@@ -230,10 +250,11 @@ def _valuta(crea, esempi, modi, divisioni, cartella=None, firma=None):
                 secondi += dati["secondi"]
                 continue
         inizio = perf_counter()
-        lezioni = _lezioni(esempi, studio, prova)
-        soglia, interni, verifica, punteggi = _soglia(crea, esempi, lezioni)
+        studio, omessi = _riduci(disponibili, quota, seme)
+        lezioni = _lezioni(esempi, studio, prova, omessi)
+        soglia, interni, verifica, punteggi = _soglia(crea, esempi, lezioni, seme)
         allievo = crea()
-        allievo.impara(list(lezioni.values()), SEME)
+        allievo.impara(list(lezioni.values()), seme)
         for i in prova:
             e = esempi[i]
             trovate = linee(allievo.guarda(replace(e, disegni=())), e.griglia, soglia)
@@ -264,15 +285,16 @@ def _valuta(crea, esempi, modi, divisioni, cartella=None, firma=None):
                 },
             )
             print(f"{cartella.name}, divisione {n} salvata in {durata:.1f} s.", flush=True)
-    a_sorte = [v for i, v in voti.items() if modi[i] == "sorteggiato"]
+    a_sorte = {i: v for i, v in voti.items() if modi[i] == "sorteggiato"}
     return {
         "tutti": _risultato(list(voti.values())),
-        "sorteggiati": _risultato(a_sorte),
+        "sorteggiati": _risultato(list(a_sorte.values())),
+        "voti_sorteggiati": {i: asdict(v) for i, v in a_sorte.items()},
         "pieghe": dettagli,
         "inganni": inganni,
         "ambienti": ambienti,
         "secondi": secondi,
-    }, a_sorte
+    }, list(a_sorte.values())
 
 
 def _confronta(risultati):
@@ -296,6 +318,7 @@ def _testo(pagella):
         "# Pagella",
         "",
         f"Studio del {pagella['data']}. Seme {pagella['seme']}.",
+        f"Quota delle lezioni disponibili in ogni divisione {pagella['quota']:.0%}.",
         f"Codice `{pagella['versione']}`. Lezioni `{pagella['impronta']}`.",
         "",
         "Il voto sui riquadri sorteggiati misura il risultato senza la scelta di chi insegna.",
@@ -374,7 +397,11 @@ def studia(
     ripassi: dict | None = None,
     suggeriti: set[str] | None = None,
     riprendi: bool = False,
+    seme: int = SEME,
+    quota: float = 1.0,
 ) -> dict:
+    if not 0 < quota <= 1 or not 0 <= seme < 2**32:
+        raise ValueError("Usa 0 < quota ≤ 1 e un seme intero fra 0 e 4294967295.")
     ordinati = sorted(esempi, key=lambda e: e.riquadro.id)
     riquadri = [e.riquadro for e in ordinati]
     controlla(riquadri)
@@ -384,17 +411,18 @@ def studia(
         ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True
     ).strip()
     impronta = _impronta(ordinati, modi)
-    firma = _firma(ordinati, versione, impronta, candidati) if riprendi else None
+    firma = _firma(ordinati, versione, impronta, candidati, seme, quota) if riprendi else None
     risultati = {}
     for nome, crea in candidati.items():
         cartella = uscita / nome if riprendi else None
         if cartella:
             cartella.mkdir(parents=True, exist_ok=True)
-        risultati[nome] = _valuta(crea, per_id, modi, divisioni, cartella, firma)
+        risultati[nome] = _valuta(crea, per_id, modi, divisioni, cartella, firma, seme, quota)
     pagella = {
         "data": datetime.now().astimezone().isoformat(),
         "versione": versione,
-        "seme": SEME,
+        "seme": seme,
+        "quota": quota,
         "impronta": impronta,
         "origine": {"da_proposta": origine[0], "tratti": origine[1]} if origine else None,
         "candidati": _confronta(risultati),
