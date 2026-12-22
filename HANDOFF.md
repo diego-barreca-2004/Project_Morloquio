@@ -1,10 +1,10 @@
 # Handoff, 22 dicembre 2026
 
-**Stato.** Fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, e dieci riquadri a sorte già disegnati da un agente aspettano la conferma. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task 1, 3, 4 e 5. Il candidato `semplice` usa solo il LiDAR. Finora lo studio è stato provato su dati finti: non c'è ancora nessuna lezione confermata e nessun voto su sentieri reali.
+**Stato.** Fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, e quindici riquadri già disegnati da un agente aspettano la conferma: dieci a sorte e cinque scelti perché si vedono sentieri e piste. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task 1, 3, 4 e 5. Il candidato `semplice` usa solo il LiDAR. Finora lo studio è stato provato su dati finti: non c'è ancora nessuna lezione confermata e nessun voto su sentieri reali.
 
 **Prossimo passo dell'agente.** Task 2, il ripasso alla cieca. Si può sviluppare con un quaderno finto mentre arrivano le lezioni.
 
-**Per chi insegna.** Aprire il link personale in `privato/sito.txt` e confermare i riquadri proposti. I dieci a sorte stanno in otto blocchi diversi: una volta confermati bastano per la prima pagella vera. Poi `uv run morloquio ritira` e `uv run morloquio studia --candidati semplice`. L'obiettivo della [fase 1](PIANO.md) resta di 20 riquadri, metà a sorte.
+**Per chi insegna.** Aprire il link personale in `privato/sito.txt` e confermare i riquadri proposti, nell'ordine in cui il sito li mostra. I dieci a sorte vengono per primi e stanno in otto blocchi diversi: una volta confermati bastano per la prima pagella vera. I cinque scelti (E4-45, E4-46, D3-58, C2-62, D4-9) li ha scelti l'agente, non chi insegna: si possono scartare. Gli ultimi cinque restano per posti che chi insegna conosce. Poi `uv run morloquio ritira` e `uv run morloquio studia --candidati semplice`. L'obiettivo della [fase 1](PIANO.md) resta di 20 riquadri, metà a sorte.
 
 ## Come provare il primo allievo
 

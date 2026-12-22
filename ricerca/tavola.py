@@ -105,6 +105,11 @@ def tavola(riquadro: str, linee: list, da: tuple[float, float], lato: float) -> 
             penna.line(lungo, fill=COLORI[tipo], width=3)
             x, y = lungo[len(lungo) // 2]
             penna.text((x + 5, y - 9), str(n), COLORI[tipo], **scritta)
+        # Per ultimo, sopra a tutto: il margine può cadere nella zona d'esame.
+        for ovest, sud in map(zona.angolo, zona.esame()):
+            x, y = ovest - zona.FASCIA - dove.ovest, sud - zona.FASCIA - dove.sud
+            largo = zona.BLOCCO + 2 * zona.FASCIA
+            penna.rectangle([px(x, y + largo), px(x + largo, y)], fill="black")
         foglio.paste(immagine, (posto * (LATO_PX + 10), 0))
     return foglio
 
