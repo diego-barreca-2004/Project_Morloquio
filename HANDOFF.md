@@ -1,10 +1,16 @@
 # Handoff, 22 dicembre 2026
 
-**Stato:** fase 1 di 6. Il tavolo delle lezioni è pronto, ma non c'è ancora nessuna lezione e nessuna rete.
+**Stato.** La raccolta delle lezioni resta in fase 1. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task 1, 3, 4 e 5. Il candidato `semplice` usa solo il LiDAR. Finora lo studio è stato provato su dati finti. Non c'è ancora un voto su sentieri reali.
 
-**Prossimo passo dell'agente:** Task 1 di [docs/superpowers/plans/2026-12-22-primo-allievo.md](docs/superpowers/plans/2026-12-22-primo-allievo.md), poi in ordine fino al Task 5. Si costruiscono con dati finti e non aspettano nessuno.
+**Prossimo passo dell'agente.** Task 2, il ripasso alla cieca. Si può sviluppare con un quaderno finto mentre arrivano le lezioni.
 
-**Prossimo passo di chi insegna, in parallelo:** `uv run morloquio lezioni`, 20 riquadri, circa 1 ora e 40 anche a pezzi.
+**Per chi insegna.** `uv run morloquio lezioni`. L'obiettivo della [fase 1](PIANO.md) resta di 20 riquadri, metà a sorte.
+
+## Come provare il primo allievo
+
+- **Dati finti.** `uv run pytest -q tests/test_pagella.py tests/test_esempi.py tests/test_vie.py tests/test_studio.py`. Le prove coprono riquadri vuoti, vie sul bordo, buchi nel LiDAR, incroci e ripetibilità della pagella. Per tutte le prove usa `uv run pytest -q`.
+- **Lezioni vere.** `uv run morloquio studia --candidati semplice` richiede i mosaici in `data/pronti/` e almeno 10 riquadri finiti in almeno 5 blocchi nel quaderno locale. È il minimo tecnico del Task 5. Lo studio esclude i blocchi di prova e i riquadri adiacenti a quelli di prova, anche in diagonale. Maschera anche una fascia larga quanto il contorno lungo il confine dei blocchi esclusi. Le stesse regole valgono per la divisione interna usata per scegliere la soglia.
+- **Risultati.** In `runs/AAAA-MM-GG-HHMM/`, leggi prima i riquadri sorteggiati di `pagella.md`. Gli intervalli al 95% derivano dal ricampionamento dei riquadri. `pagella.json` conserva anche le divisioni e le soglie. Entrambi riportano seme, versione del codice e impronta delle lezioni. Il voto misura l'accordo con i disegni. Per sapere dove si passa serve il controllo sul posto.
 
 ## Che cosa funziona, provato
 
@@ -29,10 +35,10 @@
 
 ## Che cosa manca
 
-1. Le lezioni.
+1. Completare la raccolta e valutare il primo candidato sulle lezioni vere.
 2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono dal Task 6.
 3. Il ripasso alla cieca nella pagina (Task 2).
-4. Tutto il resto delle fasi 2-6.
+4. Le reti, la curva di apprendimento e la scelta del candidato (Task 7 e 8), poi le fasi successive.
 
 ## Trappole già incontrate
 
