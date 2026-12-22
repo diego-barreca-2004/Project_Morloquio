@@ -1,4 +1,4 @@
-"""Comandi: `morloquio lezioni` apre il tavolo, `morloquio prepara` costruisce i mosaici LiDAR."""
+"""Comandi per le lezioni, sul computer e sul sito, e per i mosaici LiDAR."""
 
 import argparse
 from pathlib import Path
@@ -14,12 +14,19 @@ def main(argomenti: list[str] | None = None) -> int:
         "prepara", help="unisce i fogli LiDAR del ministero in due mosaici"
     )
     prepara.add_argument("fogli", type=Path, help="cartella con dtm_1x1 e dsm_first_1x1")
+    comandi.add_parser("sito", help="prepara in data/sito la pagina da pubblicare online")
+    comandi.add_parser("ritira", help="porta su questo computer le lezioni disegnate sul sito")
     scelta = parser.parse_args(argomenti)
 
     if scelta.comando == "lezioni":
         from morloquio.lezioni import apri
 
         return apri(scelta.porta, not scelta.senza_browser)
+
+    if scelta.comando in ("sito", "ritira"):
+        from morloquio import sito
+
+        return sito.ritira() if scelta.comando == "ritira" else sito.costruisci()
 
     from morloquio.dati import PRONTI, prepara
 

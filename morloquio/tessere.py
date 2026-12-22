@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 import urllib.error
+from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 
@@ -66,6 +67,15 @@ def nella_zona(z: int, x: int, y: int, zoom_massimo: int) -> bool:
         and nord > MERCATORE - (y + 1) * lato
         and sud < MERCATORE - y * lato
     )
+
+
+def della_zona(z: int) -> Iterator[tuple[int, int, int]]:
+    """Tutte le tessere di un livello che toccano la zona."""
+    ovest, sud, est, nord = _limiti()
+    lato = 2 * MERCATORE / 2**z
+    for x in range(int((ovest + MERCATORE) // lato), int((est + MERCATORE) // lato) + 1):
+        for y in range(int((MERCATORE - nord) // lato), int((MERCATORE - sud) // lato) + 1):
+            yield z, x, y
 
 
 def ombreggia(quote: np.ndarray, passo: float) -> np.ndarray:

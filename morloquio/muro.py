@@ -44,6 +44,21 @@ def scarica(indirizzo: str, attesa: float = 20) -> bytes:
         return risposta.read()
 
 
+def lezioni(link: str, attesa: float = 60) -> bytes:
+    """Il quaderno disegnato sul sito, compresso. Il link personale è `https://sito/#chiave=...`.
+
+    Non è una fonte: sono i disegni di chi insegna, e chi li riceve li ricontrolla uno per uno.
+    """
+    sito, _, chiave = link.strip().partition("/#chiave=")
+    if urlsplit(sito).scheme != "https" or not chiave:
+        raise Vietato("Il link personale del sito non è completo.")
+    richiesta = urllib.request.Request(
+        f"{sito}/quaderno.gz", headers={"Authorization": f"Bearer {chiave}"}
+    )
+    with urllib.request.urlopen(richiesta, timeout=attesa) as risposta:
+        return risposta.read()
+
+
 def _impronta(mappa: Path) -> str:
     with mappa.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()

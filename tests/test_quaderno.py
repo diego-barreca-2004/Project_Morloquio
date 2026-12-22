@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import uuid
 
@@ -133,3 +134,62 @@ def test_copie_di_sicurezza(tmp_path):
     for _ in range(25):
         q.copia()
     assert len(list((tmp_path / "copie").iterdir())) == 20
+
+
+@pytest.fixture
+def sito(tmp_path):
+    return Quaderno(tmp_path / "sito.sqlite3")
+
+
+def storia(q):
+    with sqlite3.connect(q.percorso) as db:
+        tabelle = ("tratti", "riquadri", "tracce")
+        return [db.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in tabelle]
+
+
+def test_unisce_i_disegni_di_due_quaderni(quaderno, sito):
+    qui, li = tratto(), tratto()
+    quaderno.salva(qui)
+    sito.salva(li)
+    sito.aggiungi_traccia("giro", "", [[[15.6, 38.0], [15.7, 38.1]]])
+    quaderno.unisci(sito.percorso)
+    assert {t["id"] for t in quaderno.tratti()} == {qui["id"], li["id"]}
+    assert quaderno.tracce() == [], "le tracce GPS sono dati personali e restano sul sito"
+    prima = storia(quaderno)
+    quaderno.unisci(sito.percorso)
+    assert storia(quaderno) == prima
+
+
+def test_un_tratto_ritirato_da_una_parte_resta_ritirato(quaderno, sito):
+    a, b = tratto(), tratto()
+    for q in (quaderno, sito):
+        q.salva(a)
+        q.salva(b)
+    sito.ritira(a["id"])
+    quaderno.ritira(b["id"])
+    quaderno.unisci(sito.percorso)
+    assert quaderno.tratti() == []
+
+
+def test_vale_l_ultima_parola_su_un_riquadro(quaderno, sito):
+    sito.completa("C4-37", True, "scelto")
+    quaderno.completa("C4-37", True, "scelto")
+    quaderno.completa("C4-37", False, "scelto")
+    quaderno.unisci(sito.percorso)
+    assert quaderno.completi() == {}
+    sito.completa("C4-38", True, "sorteggiato")
+    quaderno.unisci(sito.percorso)
+    assert quaderno.completi() == {"C4-38": "sorteggiato"}
+
+
+def test_un_disegno_nella_zona_d_esame_non_entra_dal_sito(quaderno, sito):
+    sito.salva(tratto())
+    ovest, sud = zona.angolo(sorted(zona.esame())[0])
+    linea = [list(p) for p in zona.in_gradi([(ovest + 900, sud + 900), (ovest + 990, sud + 900)])]
+    with sqlite3.connect(sito.percorso) as db:
+        ((corpo,),) = db.execute("SELECT corpo FROM tratti").fetchall()
+        falso = json.dumps(json.loads(corpo) | {"punti": linea})
+        db.execute("INSERT INTO tratti VALUES (?, '', NULL, 90, ?)", ("a" * 32, falso))
+    with pytest.raises(Rifiuto, match="esame"):
+        quaderno.unisci(sito.percorso)
+    assert quaderno.tratti() == []

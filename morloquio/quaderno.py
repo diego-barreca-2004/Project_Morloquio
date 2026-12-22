@@ -89,6 +89,14 @@ def controlla(d: dict) -> float:
     return _controlla_linea(d.get("punti"))
 
 
+def _controlla_riquadro(identificativo: object) -> None:
+    try:
+        dove = zona.riquadro(identificativo)
+    except (TypeError, ValueError) as errore:
+        raise Rifiuto("Riquadro sconosciuto.") from errore
+    controlla_posto(dove.ovest, dove.sud)
+
+
 class Quaderno:
     def __init__(self, percorso: Path):
         self.percorso = Path(percorso)
@@ -137,11 +145,7 @@ class Quaderno:
         return [{"id": i, "creato": c, "metri": m} | json.loads(corpo) for i, c, m, corpo in righe]
 
     def completa(self, identificativo: str, completo: bool, modo: str) -> None:
-        try:
-            dove = zona.riquadro(identificativo)
-        except (TypeError, ValueError) as errore:
-            raise Rifiuto("Riquadro sconosciuto.") from errore
-        controlla_posto(dove.ovest, dove.sud)
+        _controlla_riquadro(identificativo)
         esigi(isinstance(completo, bool) and modo in MODI, "Scheda non valida.")
         with self._apri() as db:
             db.execute(
@@ -152,7 +156,9 @@ class Quaderno:
     def completi(self) -> dict[str, str]:
         """Riquadri finiti, con il modo in cui sono stati scelti."""
         with self._apri() as db:
-            righe = db.execute("SELECT id, completo, modo FROM riquadri ORDER BY rowid").fetchall()
+            righe = db.execute(
+                "SELECT id, completo, modo FROM riquadri ORDER BY quando, rowid"
+            ).fetchall()
         ultimo = {identificativo: (completo, modo) for identificativo, completo, modo in righe}
         return {i: modo for i, (completo, modo) in ultimo.items() if completo}
 
@@ -191,6 +197,32 @@ class Quaderno:
             "features": elementi,
             "riquadri_completi": self.completi(),
         }
+
+    def unisci(self, altro: Path) -> int:
+        """Aggiunge disegni e riquadri di un altro quaderno e dice quante novità ha trovato.
+
+        Un tratto ritirato da una parte resta ritirato. Le tracce GPS non si spostano.
+        """
+        with closing(sqlite3.connect(f"{Path(altro).absolute().as_uri()}?mode=ro", uri=True)) as db:
+            tratti = db.execute("SELECT id, creato, ritirato, metri, corpo FROM tratti").fetchall()
+            riquadri = db.execute("SELECT quando, id, completo, modo FROM riquadri").fetchall()
+        for identificativo, *_, corpo in tratti:
+            controlla({"id": identificativo} | json.loads(corpo))
+        for _, identificativo, *_ in riquadri:
+            _controlla_riquadro(identificativo)
+        with self._apri() as db:
+            db.executemany(
+                """INSERT INTO tratti VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET ritirato = excluded.ritirato
+                WHERE ritirato IS NULL AND excluded.ritirato IS NOT NULL""",
+                tratti,
+            )
+            db.executemany(
+                """INSERT INTO riquadri SELECT ?1, ?2, ?3, ?4
+                WHERE NOT EXISTS (SELECT 1 FROM riquadri WHERE quando = ?1 AND id = ?2)""",
+                riquadri,
+            )
+            return db.total_changes
 
     def copia(self) -> Path:
         """Copia di sicurezza accanto al quaderno. Restano le ultime 20."""
