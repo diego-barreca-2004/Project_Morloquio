@@ -122,6 +122,29 @@ def test_stesso_seme_stessa_pagella(lezioni, tmp_path):
     assert pagelle[0] == pagelle[1]
 
 
+def test_soglia_sopra_nove_decimi_decisa_solo_sulla_verifica(lezioni, tmp_path):
+    class Sicuro(Lettore):
+        def guarda(self, e):
+            via = np.zeros_like(e.peso)
+            via[18:24, 10:150] = 0.98
+            via[68:74, 10:150] = 0.95
+            return np.stack((1 - via, via, np.zeros_like(via)))
+
+    modi = {e.riquadro.id: "sorteggiato" for e in lezioni}
+    risultato = studia({"sicuro": Sicuro}, lezioni, modi, tmp_path)["candidati"]["sicuro"]
+    for divisione in risultato["pieghe"]:
+        assert 0.95 < divisione["soglia"] <= 0.98
+        assert divisione["f1_interno"]["0.96"] > divisione["f1_interno"]["0.9"]
+        assert set(divisione["verifica"]).isdisjoint(divisione["prova"])
+
+
+def test_origine_accanto_ai_voti(lezioni, tmp_path):
+    modi = {e.riquadro.id: "scelto" for e in lezioni}
+    p = studia({"lettore": Lettore}, lezioni, modi, tmp_path, origine=(24, 24))
+    assert p["origine"] == {"da_proposta": 24, "tratti": 24}
+    assert "24 su 24" in (tmp_path / "pagella.md").read_text()
+
+
 def test_la_pagella_cambia_impronta_se_cambiano_le_lezioni(lezioni, tmp_path):
     prima = esegui(lezioni, tmp_path / "prima")
     lezioni[0] = replace(lezioni[0], disegni=lezioni[0].disegni[:1])

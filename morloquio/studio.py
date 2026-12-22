@@ -20,6 +20,14 @@ from morloquio.quaderno import INGANNI, controlla_posto
 from morloquio.vie import linee
 
 SEME = 0
+SOGLIE = (
+    *(n / 10 for n in range(1, 10)),
+    *(n / 100 for n in range(91, 100)),
+    0.995,
+    0.999,
+    0.9995,
+    0.9999,
+)
 
 
 def pieghe(riquadri: Sequence[zona.Riquadro], quante: int = 5) -> list[tuple[list[str], list[str]]]:
@@ -107,14 +115,15 @@ def _soglia(crea, esempi, studio):
         raise ValueError("Completa altri riquadri lontani fra loro per scegliere la soglia.")
     allievo = crea()
     allievo.impara(list(_lezioni(studio, interni, verifica).values()), SEME)
-    voti = {n / 10: [] for n in range(1, 10)}
+    voti = {s: [] for s in SOGLIE}
     for i in verifica:
         e = esempi[i]
         p = allievo.guarda(studio[i])
         for soglia, parziali in voti.items():
             parziali.append(vota(e.disegni, linee(p, e.griglia, soglia), e.riquadro))
-    migliore = max(voti, key=lambda s: somma(voti[s]).f1)
-    return migliore, interni, verifica
+    punteggi = {str(s): somma(v).f1 for s, v in voti.items()}
+    migliore = max(SOGLIE, key=lambda s: punteggi[str(s)])
+    return migliore, interni, verifica, punteggi
 
 
 def _risultato(voti):
@@ -167,7 +176,7 @@ def _valuta(crea, esempi, modi, divisioni):
     ambienti = {nome: {"mancanti": 0, "falsi": 0} for nome in ("bosco", "aperto")}
     for studio, prova in divisioni:
         lezioni = _lezioni(esempi, studio, prova)
-        soglia, interni, verifica = _soglia(crea, esempi, lezioni)
+        soglia, interni, verifica, punteggi = _soglia(crea, esempi, lezioni)
         allievo = crea()
         allievo.impara(list(lezioni.values()), SEME)
         for i in prova:
@@ -180,6 +189,7 @@ def _valuta(crea, esempi, modi, divisioni):
                 "studio": studio,
                 "prova": prova,
                 "soglia": soglia,
+                "f1_interno": punteggi,
                 "studio_interno": interni,
                 "verifica": verifica,
             }
@@ -205,8 +215,19 @@ def _testo(pagella):
         "Gli intervalli al 95% si ottengono ricampionando i riquadri.",
         "",
     ]
+    if origine := pagella.get("origine"):
+        righe.extend(
+            [
+                f"Tratti confermati da proposte di un agente: {origine['da_proposta']} su "
+                f"{origine['tratti']}. I suggerimenti possono aver influenzato i disegni.",
+                "Il voto misura l'accordo con i disegni. La percorribilità si verifica sul posto.",
+                "",
+            ]
+        )
     for nome, candidato in pagella["candidati"].items():
         righe.extend([f"## {nome}", "", f"Tempo impiegato {candidato['secondi']:.2f} s.", ""])
+        soglie = ", ".join(str(p["soglia"]) for p in candidato["pieghe"])
+        righe.extend([f"Soglie scelte nelle verifiche interne: {soglie}.", ""])
         for gruppo in ("tutti", "sorteggiati"):
             valori = candidato[gruppo]
             righe.extend([f"### Riquadri {gruppo} ({valori['riquadri']})", ""])
@@ -241,6 +262,8 @@ def studia(
     esempi: Sequence[Esempio],
     modi: dict[str, str],
     uscita: Path,
+    *,
+    origine: tuple[int, int] | None = None,
 ) -> dict:
     ordinati = sorted(esempi, key=lambda e: e.riquadro.id)
     riquadri = [e.riquadro for e in ordinati]
@@ -255,6 +278,7 @@ def studia(
         "versione": versione,
         "seme": SEME,
         "impronta": _impronta(ordinati, modi),
+        "origine": {"da_proposta": origine[0], "tratti": origine[1]} if origine else None,
         "candidati": {
             nome: _valuta(crea, per_id, modi, divisioni) for nome, crea in candidati.items()
         },

@@ -28,7 +28,10 @@ def _studia(nomi: str) -> int:
     tratti = quaderno.tratti()
     dtm, dsm = dati.PRONTI / "dtm.tif", dati.PRONTI / "dsm.tif"
     lezioni = [esempi.prepara(r, tratti, modi, dtm, dsm) for r in riquadri]
-    studio.studia({nome: disponibili[nome] for nome in richiesti}, lezioni, modi, uscita)
+    origine = (sum(bool(t.get("proposta")) for t in tratti), len(tratti))
+    studio.studia(
+        {nome: disponibili[nome] for nome in richiesti}, lezioni, modi, uscita, origine=origine
+    )
     print(f"Pagella in {uscita / 'pagella.md'} e {uscita / 'pagella.json'}.")
     return 0
 

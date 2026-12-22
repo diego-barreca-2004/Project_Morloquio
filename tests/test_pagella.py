@@ -76,6 +76,12 @@ def test_somma_in_metri():
     assert somma([Voto(10, 5, 5, 5), Voto(20, 10, 10, 10)]) == Voto(30, 15, 15, 15)
 
 
+def test_asfalto_escluso_solo_entro_la_tolleranza():
+    asfalto = via((20, 50), (220, 50), tipo="asfalto")
+    assert vota([asfalto], [via((20, 55), (220, 55))], R).trovati == 0
+    assert vota([asfalto], [via((20, 56), (220, 56))], R) == Voto(0, 0, 200, 0)
+
+
 @pytest.mark.parametrize("tipo", ["asfalto", "incerto"])
 def test_una_proposta_esclusa_non_ritrova_un_sentiero(tipo):
     vere = [VERA, via((20, 57), (220, 57), tipo=tipo)]
