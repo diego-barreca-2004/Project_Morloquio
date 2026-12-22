@@ -39,7 +39,15 @@ const mappa = L.map("mappa", { zoomControl: false, doubleClickZoom: false, minZo
 L.control.zoom({ zoomInTitle: "Ingrandisci", zoomOutTitle: "Rimpicciolisci" }).addTo(mappa);
 L.control.scale({ imperial: false, position: "topright" }).addTo(mappa);
 mappa.attributionControl.setPrefix(false);
-const foto = L.tileLayer("", { maxNativeZoom: 18, maxZoom: 20, attribution: "Foto © AGEA 2024, CC BY 4.0" });
+// La foto arriva direttamente da AGEA. Il velo sulla mappa non basta a evitare il download.
+const Foto = L.TileLayer.extend({
+  _isValidTile(posto) {
+    if (!L.TileLayer.prototype._isValidTile.call(this, posto)) return false;
+    const bordo = this._tileCoordsToBounds(posto);
+    return !zona.esame.some((b) => bordo.intersects(L.latLngBounds(b.bordo)));
+  }
+});
+const foto = new Foto("", { maxNativeZoom: 18, maxZoom: 20, attribution: "Foto © AGEA 2024, CC BY 4.0" });
 const rilievo = L.tileLayer("", { maxNativeZoom: 17, maxZoom: 20, opacity: 0, attribution: "Rilievo LiDAR © MASE, CC BY 4.0" });
 foto.on("tileerror", () => dici("La foto non arriva dal geoportale AGEA. Controlla la connessione, poi sposta la mappa.", true));
 
@@ -66,8 +74,11 @@ async function chiedi(indirizzo, dati, testate) {
 }
 
 async function aggiorna(indirizzo, dati) {
+  const prima = stato?.ripasso;
   stato = await chiedi(indirizzo, dati);
+  if (prima !== stato.ripasso) scelta = null;
   mostraStato();
+  if (stato.ripasso && prima !== stato.ripasso) inquadra(daRipassare().bordo, 18);
 }
 
 function tratta(coordinate, tipo, gruppo) {
@@ -83,11 +94,18 @@ const girate = (lista) => lista.map(([a, b]) => [b, a]);
 const quante = (n) => (n === 1 ? "1 linea" : `${n} linee`);
 const daControllare = (riquadro) => stato.proposte.filter((p) => p.riquadro === riquadro);
 const tipoDi = (p) => (p.id in corrette ? corrette[p.id] : p.tipo);
+const daRipassare = () => zona.riquadri.find((r) => r.id === stato.ripasso);
+const bozzaDelGiro = () => stato.ripasso ? BOZZA + "-" + stato.ripasso : BOZZA;
+const giro = () => stato.ripasso ? { giro: 2, riquadro: stato.ripasso } : {};
 
 function mostraStato() {
   for (const gruppo of [linee, finiti, tracce]) gruppo.clearLayers();
   for (const t of stato.tracce) for (const linea of t.linee) L.polyline(girate(linea), { color: "#ffffff", weight: 2, dashArray: "1 6", interactive: false }).addTo(tracce);
   for (const r of zona.riquadri) {
+    if (stato.ripasso) {
+      if (r.id === stato.ripasso) L.polygon(r.bordo, { color: "#ff7d1f", weight: 3, fill: false, interactive: false }).addTo(finiti);
+      continue;
+    }
     if (!(r.id in stato.completi)) continue;
     L.polygon(r.bordo, { color: "#ffffff", weight: 2, fill: false, interactive: false })
       .bindTooltip(`${r.id} finito`, { permanent: true, direction: "center", className: "nome" }).addTo(finiti);
@@ -99,6 +117,10 @@ function mostraStato() {
   const modi = Object.values(stato.completi), conta = (m) => modi.filter((x) => x === m).length;
   ui.avanzamento.textContent = `Riquadri finiti: ${conta("scelto")} di ${zona.obiettivo.scelto} scelti da te, ${conta("sorteggiato")} di ${zona.obiettivo.sorteggiato} a caso.`;
   ui.acaso.disabled = !stato.prossimo;
+  ui.acaso.hidden = ui.gpx.parentElement.hidden = ui.esporta.hidden = !!stato.ripasso;
+  ui.ripassa.hidden = !stato.da_ripassare;
+  ui.ripasso.hidden = ui["fine-ripasso"].hidden = !stato.ripasso;
+  ui["nome-ripasso"].textContent = stato.ripasso ? `Ripasso di ${stato.ripasso}` : "";
   ui.tracce.replaceChildren(...stato.tracce.map((t) => {
     const riga = document.createElement("li"), nome = document.createElement("span"), togli = document.createElement("button");
     nome.textContent = [t.nome, t.inizio].filter(Boolean).join(", ");
@@ -126,7 +148,8 @@ function nascondi(si) {
 }
 
 function inquadra(coordinate, maxZoom) {
-  mappa.fitBounds(coordinate, { maxZoom, paddingBottomRight: [0, 100] }); // sotto c'è il cursore della foto
+  const spazio = stato.ripasso ? { paddingTopLeft: [12, 16], paddingBottomRight: [12, 116] } : { paddingBottomRight: [0, 100] };
+  mappa.fitBounds(coordinate, { maxZoom, ...spazio }); // sotto c'è il cursore della foto
 }
 
 function controlla() {
@@ -221,7 +244,7 @@ function mostraScelta() {
     ui["nome-scelto"].textContent = TIPI[tratto.tipo].nome;
     ui["testo-scelto"].textContent = [`${metri(tratto.metri)}, ${FONTI[tratto.fonte]}${tratto.quando && ` (${tratto.quando})`}.`, PASSA[tratto.percorribile], tratto.nota].filter(Boolean).join(" ");
     ui["azione-scelto"].textContent = "Togli questo tratto";
-    ui["azione-scelto"].onclick = () => fai("/tratto/ritira", { id: tratto.id }, "Tratto tolto.");
+    ui["azione-scelto"].onclick = () => fai("/tratto/ritira", { id: tratto.id, ...giro() }, "Tratto tolto.");
   } else if (riquadro) {
     const finito = riquadro.id in stato.completi;
     L.polygon(riquadro.bordo, { color: "#ff7d1f", weight: 3, fill: false, interactive: false }).addTo(evidenza);
@@ -262,12 +285,13 @@ function mostraDisegno() {
   ui.metri.textContent = metri(lunghezza());
   ui.fine.disabled = lunghezza() < 5;
   ui.indietro.disabled = !punti.length;
-  ricorda(BOZZA, punti.length ? { nome, punti } : null);
+  ricorda(bozzaDelGiro(), punti.length ? { nome, punti } : null);
 }
 
 function aggiungi(posto) {
   const p = [Number(posto.lat.toFixed(7)), Number(posto.lng.toFixed(7))];
   if (zona.esame.some((b) => dentro(b.bordo, posto))) return dici("Questa zona è sigillata per l'esame. Ferma la linea al bordo.", true);
+  if (stato.ripasso && !dentro(daRipassare().bordo, posto)) return dici("Disegna dentro il riquadro arancione.", true);
   if (!zona.riquadri.some((r) => dentro(r.bordo, posto))) return dici("Sei fuori dalla zona di lavoro.", true);
   if (punti.length && mappa.distance(punti.at(-1), p) < 0.5) return;
   dici("");
@@ -304,6 +328,7 @@ async function salva(evento) {
   try {
     await aggiorna("/tratto", {
       id: nome,
+      ...giro(),
       tipo: campi.tipo.value,
       fonte: campi.fonte.value,
       quando: ui.data.hidden ? "" : campi.quando.value,
@@ -349,6 +374,21 @@ ui["tipo-proposta"].append(new Option("Niente, toglila", ""));
 
 ui.disegna.onclick = () => { nome = crypto.randomUUID().replaceAll("-", ""); scelta = scelta?.riquadro ? { riquadro: scelta.riquadro } : null; nascondi(false); dici(""); passa("disegna"); };
 ui.controlla.onclick = controlla;
+async function ripassa(completo) {
+  const id = completo ? stato.ripasso : stato.da_ripassare;
+  ui.guarda.inert = true;
+  try {
+    await aggiorna("/riquadro", { id, modo: "ripasso", completo });
+    dici(completo ? "Ripasso finito." : "");
+  } catch (e) {
+    dici(e.message, true);
+  } finally {
+    ui.guarda.inert = false;
+    ui.disegna.focus();
+  }
+}
+ui.ripassa.onclick = () => ripassa(false);
+ui["fine-ripasso"].onclick = () => ripassa(true);
 ui.nascondi.onclick = () => nascondi(!nascoste);
 ui.fine.onclick = finisci;
 ui.annulla.onclick = annulla;
@@ -375,6 +415,7 @@ mappa.on("zoomend", mostraGriglia);
 mappa.on("click", ({ latlng }) => {
   if (modo === "disegna") return aggiungi(latlng);
   if (modo !== "guarda") return;
+  if (stato.ripasso) return scegli(null);
   const r = zona.riquadri.find((x) => dentro(x.bordo, latlng));
   if (r) return scegli({ riquadro: r.id });
   scegli(null);
@@ -422,7 +463,7 @@ nascondi(false);
     mostraGriglia();
     await entra();
     await aggiorna("/stato");
-    const bozza = ricordo(BOZZA);
+    const bozza = ricordo(bozzaDelGiro());
     if (bozza.nome && !stato.tratti.some((t) => t.id === bozza.nome)) ({ nome, punti } = bozza);
     passa(punti.length ? "disegna" : "guarda");
     if (punti.length) { mappa.fitBounds(punti, { maxZoom: 18 }); dici("Ho ritrovato un disegno non salvato."); }

@@ -189,6 +189,25 @@ def test_zona_d_esame_chiusa(pagina):
     assert pagina.testo("#metri") == "0 m"
 
 
+def test_non_parte_nessuna_richiesta_di_foto_che_tocca_il_sigillo(pagina):
+    # Anche una tessera centrata fuori potrebbe mostrare un pezzo del bordo.
+    richieste = []
+    pagina.p.on("request", lambda r: richieste.append(r.url) if "/foto/" in r.url else None)
+    pagina.p.evaluate("void mappa.setZoom(15, {animate: false})")
+    pagina.p.wait_for_timeout(200)
+    assert richieste
+    for url in richieste:
+        z, x, y = map(int, url.rsplit("/", 3)[-3:])
+        assert not pagina.p.evaluate(
+            """([z, x, y]) => {
+                const bordo = L.latLngBounds(mappa.unproject([256*x, 256*y], z),
+                    mappa.unproject([256*(x+1), 256*(y+1)], z));
+                return zona.esame.some(b => bordo.intersects(L.latLngBounds(b.bordo)));
+            }""",
+            [z, x, y],
+        )
+
+
 def test_scarica_le_lezioni(pagina):
     with pagina.p.expect_download() as scaricato:
         pagina.p.click("#esporta")
@@ -443,3 +462,49 @@ def test_telefono_e_ingrandimento_doppio(pagina, tavolo, misura):
     if misura == (390, 844):
         sotto = p.locator("#azione-scelto").bounding_box()
         assert sotto["y"] + sotto["height"] <= 700, "si conferma senza scorrere la pagina"
+
+
+@pytest.mark.parametrize("larghezza", [1440, 390, 320])
+def test_ripasso_alla_cieca_con_bozza_separata(pagina, tavolo, monkeypatch, larghezza):
+    p, q = pagina.p, tavolo.quaderno
+    assert not p.is_visible("#ripassa")
+    with monkeypatch.context() as m:
+        m.setattr("morloquio.quaderno.adesso", lambda: "2020-01-01T00:00:00+00:00")
+        q.completa(SORTEGGIATO, True, "sorteggiato")
+    proponi(q, "D6-36")
+    p.set_viewport_size({"width": larghezza, "height": 844})
+    p.reload()
+    p.wait_for_selector("#ripassa")
+    p.focus("#ripassa")
+    p.keyboard.press("Enter")
+    p.wait_for_selector("#ripasso")
+    pagina.attendi("#ripasso", "I tuoi vecchi disegni sono nascosti apposta")
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert p.evaluate("""() => {
+        const bordo = finiti.getLayers()[0].getBounds();
+        return mappa.latLngToContainerPoint(bordo.getSouthWest()).y < viste.offsetTop;
+    }""")
+    assert not p.is_visible("#azione-scelto") and not p.is_visible("#esporta")
+    assert not p.is_visible("#acaso") and not p.is_visible("#ripassa")
+    assert p.evaluate("proposte.getLayers().length + linee.getLayers().length") == 0
+    bozza = json.dumps({"nome": "a" * 32, "punti": [[38.07, 15.67], [38.071, 15.67]]})
+    p.evaluate("b => localStorage.setItem('morloquio-bozza', b)", bozza)
+    p.reload()
+    p.wait_for_selector("#disegna")
+    assert not p.is_visible("#disegno")
+    p.click("#disegna")
+    tocca_metri(pagina, 80, 120)
+    tocca_metri(pagina, 170, 120)
+    p.reload()
+    pagina.attendi("#messaggio", "ritrovato")
+    p.click("#fine")
+    p.click("#tipi >> text=Sentiero")
+    p.click("#salva")
+    pagina.attendi("#messaggio", "Salvato")
+    assert p.evaluate("linee.getLayers().length") == 2 and not q.tratti()
+    p.click("#fine-ripasso")
+    pagina.attendi("#messaggio", "Ripasso finito")
+    assert p.evaluate("localStorage.getItem('morloquio-bozza')") == bozza
+    assert p.is_visible("#esporta") and not p.is_visible("#ripassa")
+    assert q.ripassi()[SORTEGGIATO][1][0][0] == "sentiero"
+    assert pagina.errori == []

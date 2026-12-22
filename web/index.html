@@ -38,8 +38,14 @@
     </section>
 
     <section id="guarda" hidden>
+      <div id="ripasso" hidden aria-live="polite">
+        <h2 id="nome-ripasso"></h2>
+        <p>Disegna di nuovo tutto quello che vedi. I tuoi vecchi disegni sono nascosti apposta.</p>
+      </div>
       <button type="button" class="primo" id="controlla" hidden></button>
       <button type="button" class="primo" id="disegna">Disegna una via</button>
+      <button type="button" id="fine-ripasso" hidden>Finisci il ripasso</button>
+      <button type="button" id="ripassa" hidden>Ripassa un riquadro</button>
       <button type="button" id="acaso">Portami a un riquadro a caso</button>
       <label class="file">Carica una traccia GPX tua<input type="file" id="gpx" accept=".gpx"></label>
       <ul id="tracce"></ul>
@@ -91,7 +97,7 @@
       </ol>
       <p>Tasti: <kbd>D</kbd> disegna, <kbd>Invio</kbd> punto nel mirino, <kbd>Backspace</kbd> toglie l'ultimo, <kbd>F</kbd> finisce, <kbd>Esc</kbd> annulla, <kbd>R</kbd> cambia vista.</p>
     </details>
-    <a id="esporta" href="/lezioni.geojson" download>Scarica le lezioni</a>
+    <a id="esporta" href="/lezioni.geojson" download hidden>Scarica le lezioni</a>
   </aside>
 </main>
 </body>

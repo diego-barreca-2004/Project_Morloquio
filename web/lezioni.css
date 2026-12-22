@@ -84,6 +84,7 @@ a { color: inherit; }
   aside { border-left: 0; border-top: 1px solid var(--notte); overflow: visible; }
   #misto { width: 5rem; }
   #viste { bottom: 3rem; }
+  #viste button { padding-inline: .35rem; }
   /* Mentre si controlla, la mappa e il bottone per confermare devono stare insieme sullo schermo. */
-  aside:has(#giro:not([hidden])) :is(h1, #avanzamento) { display: none; }
+  aside:has(:is(#giro, #ripasso):not([hidden])) :is(h1, #avanzamento) { display: none; }
 }
