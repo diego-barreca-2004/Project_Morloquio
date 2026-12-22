@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
@@ -117,25 +118,25 @@ def _isola(e, blocchi, omessi):
     return e
 
 
-def _lezioni(esempi, studio, prova, omessi=()):
+def _lezioni(esempi, studio, prova):
     esclusi = {esempi[i].riquadro.blocco for i in prova}
+    omessi = [esempi[i].riquadro for i in esempi.keys() - set(studio) - set(prova)]
     return {i: replace(_isola(esempi[i], esclusi, omessi), disegni=()) for i in studio}
 
 
 def _riduci(studio, quota, seme):
     if quota == 1:
-        return studio, []
+        return studio
     ordine = list(studio)
     np.random.default_rng(seme).shuffle(ordine)
     # Anche la quota minima deve permettere una verifica interna su un altro blocco.
-    primo = zona.riquadro(ordine[0])
-    for n, i in enumerate(ordine[1:], 1):
-        altro = zona.riquadro(i)
+    for a, b in combinations(ordine, 2):
+        primo, altro = zona.riquadro(a), zona.riquadro(b)
         if primo.blocco != altro.blocco and _lontani(primo, altro):
-            ordine[1], ordine[n] = ordine[n], ordine[1]
+            ordine = [a, b] + [i for i in ordine if i not in (a, b)]
             break
     limite = max(2, round(len(studio) * quota))
-    return sorted(ordine[:limite]), [zona.riquadro(i) for i in ordine[limite:]]
+    return sorted(ordine[:limite])
 
 
 def _soglia(crea, esempi, studio, seme=SEME):
@@ -209,9 +210,9 @@ def _errori(e, trovate, ambienti, inganni):
                     inganni[nome] += int(np.count_nonzero(vicini(sbagliati, inganno, 5)))
 
 
-def _firma(ordinati, versione, impronta, candidati, seme, quota):
+def _mosaici(ordinati):
     # L'impronta pubblica identifica le lezioni, ma i mosaici possono essere cambiati.
-    h = hashlib.sha256(str((versione, impronta, seme, quota, list(candidati))).encode())
+    h = hashlib.sha256()
     for e in ordinati:
         h.update(str(e.griglia[:]).encode())
         for dati in (e.terreno, e.foto, e.direzione, e.valido):
@@ -250,8 +251,8 @@ def _valuta(crea, esempi, modi, divisioni, cartella, firma, seme, quota):
                 secondi += dati["secondi"]
                 continue
         inizio = perf_counter()
-        studio, omessi = _riduci(disponibili, quota, seme)
-        lezioni = _lezioni(esempi, studio, prova, omessi)
+        studio = _riduci(disponibili, quota, seme)
+        lezioni = _lezioni(esempi, studio, prova)
         soglia, interni, verifica, punteggi = _soglia(crea, esempi, lezioni, seme)
         allievo = crea()
         allievo.impara(list(lezioni.values()), seme)
@@ -411,7 +412,9 @@ def studia(
         ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True
     ).strip()
     impronta = _impronta(ordinati, modi)
-    firma = _firma(ordinati, versione, impronta, candidati, seme, quota) if riprendi else None
+    mosaici = _mosaici(ordinati)
+    parametri = (versione, impronta, mosaici, seme, quota, list(candidati))
+    firma = hashlib.sha256(str(parametri).encode()).hexdigest()
     risultati = {}
     for nome, crea in candidati.items():
         cartella = uscita / nome if riprendi else None
@@ -424,6 +427,7 @@ def studia(
         "seme": seme,
         "quota": quota,
         "impronta": impronta,
+        "mosaici": mosaici,
         "origine": {"da_proposta": origine[0], "tratti": origine[1]} if origine else None,
         "candidati": _confronta(risultati),
     }
@@ -435,3 +439,96 @@ def studia(
     with (uscita / "pagella.md").open("x", encoding="utf-8") as file:
         file.write(_testo(pagella))
     return pagella
+
+
+def _verifica_pagelle(pagelle, nomi):
+    if not pagelle or len({(p["versione"], p["impronta"]) for p in pagelle}) != 1:
+        raise ValueError("Servono pagelle con lo stesso codice e le stesse lezioni.")
+    if len({p["mosaici"] for p in pagelle}) != 1:
+        raise ValueError("Servono gli stessi mosaici per tutte le pagelle.")
+    riferimento = None
+    for p in pagelle:
+        for nome in nomi:
+            if nome not in p["candidati"]:
+                raise ValueError(f"Manca la pagella di {nome}.")
+            dati = p["candidati"][nome]
+            prove = [d["prova"] for d in dati["pieghe"]]
+            voti = dati["voti_sorteggiati"]
+            if not voti:
+                raise ValueError("Servono riquadri sorteggiati per confrontare i candidati.")
+            chiave = (prove, {i: v["disegnati"] for i, v in voti.items()})
+            if riferimento is not None and chiave != riferimento:
+                raise ValueError("I riquadri di prova o i disegni non coincidono.")
+            riferimento = chiave
+
+
+def _tre_semi(pagelle):
+    if len(pagelle) != 3 or len({p["seme"] for p in pagelle}) != 3:
+        raise ValueError("Servono tre semi diversi per ogni quota.")
+    return sorted(pagelle, key=lambda p: p["seme"])
+
+
+def _media(pagelle, nome):
+    # Una sola estrazione di riquadri per tutti i semi, le quote e i candidati.
+    # Ogni seme dà un F1 sui metri totali. Le repliche non sono nuovi riquadri.
+    risultati = []
+    for p in pagelle:
+        dati = p["candidati"][nome]["voti_sorteggiati"]
+        voti = [Voto(**dati[i]) for i in sorted(dati)]
+        risultati.append([somma(voti), *ricampiona(voti, SEME)])
+    media = {"riquadri": len(voti), "intervalli": {}}
+    for misura in ("completezza", "correttezza", "f1"):
+        valori = np.array([[getattr(v, misura) for v in serie] for serie in risultati])
+        medie = valori.mean(axis=0)
+        media[misura] = float(medie[0])
+        media["intervalli"][misura] = np.quantile(medie[1:], [0.025, 0.975]).tolist()
+    media["f1_per_seme"] = [serie[0].f1 for serie in risultati]
+    return media, np.mean([[v.f1 for v in serie] for serie in risultati], axis=0)
+
+
+def _scarto(f1, riferimento):
+    differenze = f1 - riferimento
+    return {
+        "differenza": float(differenze[0]),
+        "intervallo": np.quantile(differenze[1:], [0.025, 0.975]).tolist(),
+    }
+
+
+def confronta(pagelle: Sequence[dict]) -> dict:
+    pagelle = _tre_semi(pagelle)
+    nomi = list(pagelle[0]["candidati"])
+    if any(p["quota"] != 1 or p["candidati"].keys() != set(nomi) for p in pagelle):
+        raise ValueError("Confronta gli stessi candidati con tutte le lezioni disponibili.")
+    _verifica_pagelle(pagelle, nomi)
+    risultati = {nome: _media(pagelle, nome) for nome in nomi}
+    if "semplice" in risultati:
+        for nome, (dati, f1) in risultati.items():
+            if nome != "semplice":
+                dati["scarto_f1_sorteggiati"] = _scarto(f1, risultati["semplice"][1])
+    return {
+        "versione": pagelle[0]["versione"],
+        "impronta": pagelle[0]["impronta"],
+        "mosaici": pagelle[0]["mosaici"],
+        "semi": [p["seme"] for p in pagelle],
+        "candidati": {nome: dati for nome, (dati, _) in risultati.items()},
+    }
+
+
+def curva(nome: str, pagelle: Sequence[dict], quote=(0.25, 0.5, 0.75, 1.0)) -> dict:
+    """Confronta le pagelle di studia a prove fisse e quote crescenti."""
+    _verifica_pagelle(pagelle, [nome])
+    punti = {}
+    precedente = None
+    semi = None
+    for quota in quote:
+        gruppo = _tre_semi([p for p in pagelle if p["quota"] == quota])
+        attuali = [p["seme"] for p in gruppo]
+        if semi is not None and semi != attuali:
+            raise ValueError("Ripeti le quote con gli stessi semi.")
+        semi = attuali
+        dati, f1 = _media(gruppo, nome)
+        if precedente is not None:
+            dati["scarto_precedente"] = _scarto(f1, precedente)
+        punti[quota] = dati
+        precedente = f1
+    return punti

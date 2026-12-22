@@ -355,19 +355,111 @@ def test_la_curva_prova_sempre_gli_stessi_riquadri(lezioni, tmp_path, monkeypatc
             prima[n] = set(d["studio"])
 
 
-def test_una_lezione_esclusa_dalla_quota_non_insegna_dal_contorno(lezioni, tmp_path):
+def test_una_lezione_esclusa_dalla_quota_non_insegna_dal_contorno():
     from morloquio.studio import _lezioni
 
     r = zona.riquadro("C4-28")
     e = versante(r)
     e.griglia = from_origin(r.est - 10, r.nord, 0.5, 0.5)
     e.bersaglio[:, 20:] = 1
-    pochi = _lezioni({r.id: e}, [r.id], [], omessi=[zona.riquadro("C4-29")])[r.id]
+    esempi = {r.id: e, "C4-29": versante(zona.riquadro("C4-29"))}
+    pochi = _lezioni(esempi, [r.id], [])[r.id]
     assert not pochi.peso[:, 20:].any() and not pochi.bersaglio[:, 20:].any()
     assert pochi.peso[:, 0].all() and e.peso.all()
+
+
+def test_anche_il_vicino_della_prova_resta_fuori_dal_contorno():
+    from morloquio.studio import _lezioni
+
+    esempi = {i: versante(zona.riquadro(i)) for i in ("C4-48", "D4-41", "D4-42")}
+    e = esempi["D4-42"]
+    e.griglia = from_origin(e.riquadro.ovest - 20, e.riquadro.nord, 0.5, 0.5)
+    esempio = _lezioni(esempi, ["D4-42"], ["C4-48"])["D4-42"]
+    assert not esempio.peso[:, :40].any()
+    assert esempio.peso[:, 60:].all()
+
+
+def test_quota_minima_con_un_primo_riquadro_adiacente_a_tutti():
+    from morloquio.studio import _riduci
+
+    for seme in range(5):
+        coppia = _riduci(["D4-41", "C4-40", "D4-49"], 0.25, seme)
+        assert coppia == ["C4-40", "D4-49"]
 
 
 def test_sessione_solo_sotto_runs(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(dati, "RADICE", tmp_path)
     assert main(["studia", "--sessione", "../privato"]) == 1
     assert "sessione" in capsys.readouterr().err
+
+
+def _pagelle(lezioni, tmp_path, monkeypatch):
+    monkeypatch.setattr("morloquio.studio.SOGLIE", (0.5,))
+    modi = {e.riquadro.id: "sorteggiato" for e in lezioni}
+    lezioni[0].disegni = ()
+
+    class Variabile(Lettore):
+        def impara(self, esempi, seme):
+            super().impara(esempi, seme)
+            self.seme = seme
+
+        def guarda(self, e):
+            p = super().guarda(e)
+            if self.seme == 1:
+                p[0], p[1] = 1, 0
+            return p
+
+    return [
+        studia(
+            {"semplice": Variabile, "rete": Variabile},
+            lezioni,
+            modi,
+            tmp_path / f"{seme}-{quota}",
+            seme=seme,
+            quota=quota,
+        )
+        for quota in (0.5, 1.0)
+        for seme in (2, 0, 1)
+    ]
+
+
+def test_tre_semi_media_degli_f1_e_scarto_appaiato(lezioni, tmp_path, monkeypatch):
+    from morloquio.studio import confronta, curva
+
+    pagelle = _pagelle(lezioni, tmp_path, monkeypatch)
+    for p in pagelle:
+        rete = p["candidati"]["rete"]
+        rete["voti_sorteggiati"] = dict(reversed(rete["voti_sorteggiati"].items()))
+    c = confronta(pagelle[3:])
+    assert c["semi"] == [0, 1, 2]
+    rete = c["candidati"]["rete"]
+    f1 = pagelle[3]["candidati"]["rete"]["sorteggiati"]["f1"]
+    assert f1 > 0
+    assert rete["f1_per_seme"] == [f1, 0, f1]
+    assert rete["f1"] == pytest.approx(2 * f1 / 3)
+    assert rete["intervalli"]["f1"][0] < rete["intervalli"]["f1"][1]
+    assert rete["scarto_f1_sorteggiati"]["intervallo"] == [0, 0]
+    punti = curva("rete", pagelle, quote=(0.5, 1.0))
+    assert punti[1.0]["f1"] == rete["f1"]
+    assert punti[1.0]["scarto_precedente"]["intervallo"] == [0, 0]
+
+
+def test_la_curva_rifiuta_confronti_spaiati(lezioni, tmp_path, monkeypatch):
+    from morloquio.studio import confronta, curva
+
+    pagelle = _pagelle(lezioni, tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="semi"):
+        confronta([pagelle[3], pagelle[4], pagelle[3]])
+    with pytest.raises(ValueError, match="semi"):
+        curva("rete", pagelle[:-1], quote=(0.5, 1.0))
+    pagelle[0]["impronta"] = "altre lezioni"
+    with pytest.raises(ValueError, match="lezioni"):
+        curva("rete", pagelle, quote=(0.5, 1.0))
+    pagelle[0]["impronta"] = pagelle[1]["impronta"]
+    pagelle[0]["mosaici"] = "rilievo diverso"
+    with pytest.raises(ValueError, match="mosaici"):
+        curva("rete", pagelle, quote=(0.5, 1.0))
+    pagelle[0]["mosaici"] = pagelle[1]["mosaici"]
+    pagelle[0]["candidati"]["rete"]["pieghe"][0]["prova"] = []
+    with pytest.raises(ValueError, match="prova"):
+        curva("rete", pagelle, quote=(0.5, 1.0))
