@@ -26,7 +26,7 @@
 1. Un riquadro finito senza nessuna via, il caso più comune fra quelli a sorte: deve valere come lezione su dove non c'è niente, senza divisioni per zero (Task 1 e 3).
 2. Una via che attraversa il bordo del riquadro: conta solo la parte dentro, e il contorno non deve insegnare che fuori non c'è niente (Task 1 e 3).
 3. Buchi nel LiDAR dentro il contorno: quei pixel pesano zero e i calcoli non producono `nan` (Task 3).
-4. Foto mancante o spostata per un riquadro: il programma si ferma e dice quale, non addestra su un quadrato nero (Task 6).
+4. Foto mancante, o spostata di oltre 2 m rispetto al LiDAR: il programma si ferma e dice quale riquadro, non addestra su un quadrato nero o storto (Task 6).
 5. Una lezione ritirata o aggiunta fra due studi: le due pagelle si distinguono dall'impronta delle lezioni (Task 5).
 
 ## Ordine
@@ -265,11 +265,12 @@ I GeoTIFF li chiede una persona dal geoportale, come spiegato in `docs/DATI.md`.
 ```python
 def test_due_foto_in_sistemi_diversi(tmp_path): ...   # EPSG:32633 e EPSG:3004, stesso punto entro 1 pixel
 def test_foto_mancante_per_un_riquadro(tmp_path): ... # prepara(...) -> ValueError con il nome del riquadro
+def test_foto_spostata_per_un_riquadro(tmp_path): ... # spostata di 3 m: prepara(...) -> ValueError con nome e metri
 def test_lo_scostamento_fra_foto_e_lidar(): ...       # scostamento() su immagini finte spostate di 3 m -> 3 ± 0.5
 ```
 
 - [ ] **Step 2:** eseguile e controlla che falliscano.
-- [ ] **Step 3:** implementa. `scostamento(foto, dsm) -> float` misura in metri lo spostamento con `skimage.registration.phase_cross_correlation` sui bordi. Sopra 2 m il comando avvisa e nomina il riquadro.
+- [ ] **Step 3:** implementa. `scostamento(foto, dsm) -> float` misura in metri lo spostamento con `skimage.registration.phase_cross_correlation` sui bordi. Se `prepara` riceve una foto e lo spostamento supera 2 m, si ferma con un `ValueError`. I candidati che usano solo il terreno passano `foto=None` e non se ne accorgono.
 - [ ] **Step 4:** prove, poi il comando sui file veri. Guarda due riquadri a occhio.
 - [ ] **Step 5:** commit `Foto AGEA originali per lo studio`.
 
@@ -313,9 +314,9 @@ def test_un_occhio_ignora_l_altro(): ...               # occhi="terreno": stessa
 **Interfaces:**
 - Produces: `Dino()`, un `Allievo` che tiene fermo DINOv2 ViT-S/14 sulla foto, unisce i canali del terreno e addestra solo la testa. `curva(nome: str, ..., quote=(0.25, 0.5, 0.75, 1.0)) -> dict`. `scegli(pagella: dict) -> str`.
 
-I pesi si scaricano con `muro.scarica` dal sito di Meta indicato nella repo ufficiale `facebookresearch/dinov2`, dopo aver ricontrollato che la licenza sia ancora Apache-2.0 e aver aggiunto la voce in `fonti.toml`.
+DINOv2 lo pubblica Meta, ma è un modello generico di immagini: non è la mappa delle strade di Meta, che resta un rivale vietato. I pesi si scaricano con `muro.scarica` dal sito indicato nella repo ufficiale `facebookresearch/dinov2`, dopo aver ricontrollato che la licenza sia ancora Apache-2.0 e aver aggiunto la voce in `fonti.toml`.
 
-`scegli` parte dal più semplice, nell'ordine `semplice`, `unet-terreno`, `unet-entrambi`, `dino`. Passa a uno più complesso solo se il suo `f1` è più alto di almeno 0,03 e l'intervallo al 95% della differenza, ricampionando gli stessi riquadri, sta sopra zero.
+`scegli` parte dal più semplice, nell'ordine `semplice`, `unet-terreno`, `unet-entrambi`, `dino`. Passa a uno più complesso solo se il suo `f1` è più alto di almeno 0,03 e l'intervallo al 95% della differenza, ricampionando gli stessi riquadri, sta sopra zero. `unet-foto` non concorre: serve solo a sapere quanto si perde dove il LiDAR manca, in vista della fase 5.
 
 - [ ] **Step 1: scrivi le prove**
 

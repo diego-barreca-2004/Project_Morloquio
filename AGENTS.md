@@ -8,7 +8,7 @@ Più chilometri percorribili a piedi dei rivali, dimostrati sul posto. Non più 
 
 ## Regole che non si discutono
 
-1. **Il muro.** OpenStreetMap, Meta, Microsoft, Google, Strava, Wikiloc e Komoot non entrano mai in addestramento, scelta degli esempi, soglie, scelta del modello o mappa. Neanche per «dare un'occhiata». I rivali aperti si leggono solo con `muro.rivale`, a mappa congelata. Quelli chiusi li guarda solo una persona: nessun agente apre quelle mappe, le scarica o le fotografa.
+1. **Il muro.** Le mappe di OpenStreetMap, Meta, Microsoft, Google, Strava, Wikiloc e Komoot non entrano mai in addestramento, scelta degli esempi, soglie, scelta del modello o mappa. Neanche per «dare un'occhiata». I rivali aperti si leggono solo con `muro.rivale`, a mappa congelata. Quelli chiusi li guarda solo una persona: nessun agente apre quelle mappe, le scarica o le fotografa. Il divieto riguarda le mappe, non gli strumenti aperti delle stesse aziende, come PyTorch o DINOv2.
 2. **La zona d'esame è sigillata.** Niente disegni, previsioni, statistiche o immagini di quei blocchi prima dell'esame. `zona.sigillato` dice dove. Non si cambiano seme, blocchi o fascia.
 3. **Solo licenze aperte** per dati, modelli e librerie. Una fonte nuova si aggiunge prima in `fonti.toml`, con il link che prova la licenza. Pesi con clausole non commerciali: no. Niente servizi a pagamento. I driver e i pacchetti `nvidia-*` che PyTorch porta con sé si considerano parte del sistema.
 4. **I voti vengono solo da posti mai visti.** Si prova sempre su blocchi esclusi dallo studio. Soglie e scelte si decidono dentro lo studio, mai guardando il voto finale.
