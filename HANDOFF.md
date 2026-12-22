@@ -1,10 +1,42 @@
 # Handoff, 22 dicembre 2026
 
-**Stato.** Fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, e trenta riquadri già disegnati da un agente aspettano la conferma: venticinque a sorte e cinque scelti perché si vedono sentieri e piste. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task 1, 3, 4 e 5. Il candidato `semplice` usa solo il LiDAR. Finora lo studio è stato provato su dati finti: non c'è ancora nessuna lezione confermata e nessun voto su sentieri reali.
+**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5. Per il confronto con la rete si usa solo il LiDAR perché mancano le foto originali.
 
-**Prossimo passo dell'agente.** Task 2, il ripasso alla cieca. Si può sviluppare con un quaderno finto mentre arrivano le lezioni.
+**Per chi insegna.** Dal 23 dicembre alle 11:03, ora italiana, tutti i riquadri avranno almeno 24 ore. Ricaricare la pagina abituale, premere «Ripassa un riquadro», ridisegnare da zero e premere «Finisci il ripasso». Ripetere fino a completare due riquadri scelti e due a sorte. La pagina e `/stato` nascondono i disegni precedenti, le proposte e le tracce. Il secondo giro resta fuori dallo studio e dall'esportazione. La pagella riporta a parte l'accordo con i primi disegni suggeriti.
 
-**Per chi insegna.** Aprire il link personale in `privato/sito.txt` e confermare i riquadri proposti, nell'ordine in cui il sito li mostra. I primi dieci sono a sorte e stanno in otto blocchi diversi: una volta confermati bastano per la prima pagella vera. I cinque dopo (E4-45, E4-46, D3-58, C2-62, D4-9) li ha scelti l'agente, non chi insegna: si possono scartare. Seguono altri quindici a sorte, che si confermano quando si vuole. Restano da disegnare cinque riquadri in posti che chi insegna conosce. Poi `uv run morloquio ritira` e `uv run morloquio studia --candidati semplice`. L'obiettivo della [fase 1](PIANO.md) resta di 20 riquadri, metà a sorte.
+## Pagelle del 22 dicembre
+
+**Tutte le lezioni di questo giro partono da proposte di un agente.** Chi insegna ha confermato 310 tratti su 310. Per tutti la percorribilità è «non so». Il voto misura l'accordo con i disegni. Per sapere dove si passa serve il controllo sul posto.
+
+Su 25 riquadri a sorte, in percentuale. Tra parentesi gli intervalli al 95% ottenuti ricampionando interi riquadri. I margini non coprono l'effetto dei suggerimenti.
+
+| Candidato | Vie ritrovate | Proposte giuste | F1 |
+|---|---:|---:|---:|
+| Semplice, soglie fino a 0,9 | 53,8 (43,8 a 66,0) | 9,1 (6,9 a 11,9) | 15,6 (12,0 a 19,7) |
+| Semplice, soglie fino a 0,9999 | 47,1 (32,5 a 63,2) | 9,8 (7,1 a 13,3) | 16,3 (12,1 a 21,0) |
+
+**Soglie.** Stesso seme, stesse lezioni e stesse cinque divisioni, anche interne. Prima il massimo di 0,9 vinceva sempre. Ampliando la griglia, l'F1 nella verifica interna sale in tutte le divisioni. Vince 0,95 nella prima e 0,99 nelle altre quattro. Sui riquadri a sorte i metri proposti scendono da 63.236 a 51.197, quelli ritrovati da 4.785 a 4.188 su 8.892. Su tutti e 30 i riquadri i falsi restano soprattutto in aperto, da 65.330 a 53.100 m, contro 7.325 e 4.589 m nel bosco. Sono conteggi di questi disegni.
+
+**Asfalto.** Il voto considera le vie naturali. Scarta le proposte classificate come asfalto e i metri di via naturale proposti entro 5 m da asfalto o tratti incerti disegnati. Questi metri non danno né punti né errori. È coerente con la misura scelta, ma può nascondere confusioni con l'asfalto. Oltre i 5 m, senza una via naturale vicina, la proposta conta come errore.
+
+**Come rifare i conti.** Prima `uv run morloquio ritira`, poi `uv run morloquio studia --candidati semplice`. Per il primo voto il comando era lo stesso alla versione `a51bf3e`. Per leggere entrambi, `cat runs/2026-12-22-{1103,1654}/pagella.md`. I rispettivi `pagella.json` riportano le divisioni. Il secondo conserva anche l'F1 interno per ogni soglia. Per controllare le esclusioni, `uv run pytest -q tests/test_pagella.py`.
+
+Per verificare le conferme e l'ora in cui anche l'ultimo riquadro diventa disponibile sul computer locale, dopo il ritiro eseguire
+
+```sh
+uv run python - <<'PY'
+from collections import Counter
+from datetime import datetime, timedelta
+from pathlib import Path
+from morloquio.quaderno import Quaderno
+
+q = Quaderno(Path("privato/quaderno.sqlite3"))
+print(Counter(q.completi().values()))
+print(Counter((bool(t["proposta"]), t["percorribile"]) for t in q.tratti()))
+ultimo = max(datetime.fromisoformat(t) for _, t in q._primo_giro().values())
+print((ultimo + timedelta(hours=24)).astimezone())
+PY
+```
 
 ## Come provare il primo allievo
 
@@ -17,7 +49,7 @@
 - **Pagina delle lezioni.** Disegno con mouse e tastiera, scheda, riquadri scelti e a sorte, tracce GPX, bozza ritrovata dopo una chiusura, esportazione, zona d'esame chiusa, telefono, ingrandimento al 200%.
 - **Sito delle lezioni.** La stessa pagina online, provata dal vivo: ingresso con il link personale, sei salvataggi insieme senza perdite, risposta persa e ripetuta senza doppioni, disegno con le dita, ritiro sul computer.
 - **Proposte da confermare.** Un tocco conferma il riquadro e porta al successivo. Ogni linea si può correggere o togliere, le vie che mancano si disegnano. Finché non sono confermate non contano. Come si preparano: [AGENTS.md](AGENTS.md).
-- **Dati.** Mosaici LiDAR a 1 m per 1.168 riquadri. Foto 2024 mostrata a pezzi e tenuta in cache.
+- **Dati.** La preparazione delle tessere LiDAR salta i riquadri sigillati. La pagina scarta le tessere della foto 2024 che toccano la zona d'esame, fascia inclusa. Al bordo può mancare una parte della foto.
 - **Muro.** Il programma scarica solo dalle fonti della rete e apre i rivali solo a mappa congelata.
 - **Esame.** Sorteggio, stima e verdetto, con intervalli controllati da 500 esami simulati a ogni giro di prove.
 - **Misure.** La cavità rispetto al pendio funziona se seguita lungo la linea. Numeri in [docs/DATI.md](docs/DATI.md).
@@ -38,10 +70,9 @@
 
 ## Che cosa manca
 
-1. Completare la raccolta e valutare il primo candidato sulle lezioni vere.
+1. Raccogliere i quattro ripassi e misurare l'accordo. Aggiungere lezioni scelte da chi conosce i posti.
 2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono dal Task 6.
-3. Il ripasso alla cieca nella pagina (Task 2).
-4. Le reti, la curva di apprendimento e la scelta del candidato (Task 7 e 8), poi le fasi successive.
+3. I candidati con la foto, la curva di apprendimento e la scelta su tre semi (Task 7 e 8), poi le fasi successive.
 
 ## Trappole già incontrate
 
