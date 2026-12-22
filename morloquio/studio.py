@@ -1,0 +1,227 @@
+"""Prove su blocchi mai studiati e pagella in metri."""
+
+import hashlib
+import json
+import subprocess
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+from rasterio.transform import rowcol
+
+from morloquio import zona
+from morloquio.allievi import Allievo
+from morloquio.esempi import Esempio
+from morloquio.pagella import NATURALI, campioni, intervalli, punti_di, somma, vicini, vota
+from morloquio.quaderno import INGANNI, controlla_posto
+from morloquio.vie import linee
+
+SEME = 0
+
+
+def pieghe(riquadri: Sequence[zona.Riquadro], quante: int = 5) -> list[tuple[list[str], list[str]]]:
+    blocchi = sorted({r.blocco for r in riquadri})
+    if quante < 2 or len(blocchi) < 2:
+        raise ValueError("Servono almeno due blocchi per separare studio e prova.")
+    divisioni = []
+    for n in range(min(quante, len(blocchi))):
+        esclusi = set(blocchi[n::quante])
+        prova = [r for r in riquadri if r.blocco in esclusi]
+        studio = [
+            r.id
+            for r in riquadri
+            if r.blocco not in esclusi
+            and all(
+                abs(r.ovest - p.ovest) > zona.LATO or abs(r.sud - p.sud) > zona.LATO for p in prova
+            )
+        ]
+        divisioni.append((studio, [r.id for r in prova]))
+    return divisioni
+
+
+def controlla(riquadri):
+    for r in riquadri:
+        controlla_posto(r.ovest, r.sud)
+    if len({r.id for r in riquadri}) < 10 or len({r.blocco for r in riquadri}) < 5:
+        raise ValueError("Completa almeno 10 riquadri in almeno 5 blocchi diversi.")
+
+
+def _impronta(esempi, modi):
+    impronta = hashlib.sha256()
+    for e in esempi:
+        nome = e.riquadro.id
+        impronta.update(f"{nome}/{modi[nome]}".encode())
+        for tipo, punti in e.disegni:
+            impronta.update(tipo.encode())
+            impronta.update(punti.tobytes())
+        impronta.update(e.bersaglio.tobytes())
+        impronta.update(e.peso.tobytes())
+    return impronta.hexdigest()
+
+
+def _soglia(crea, esempi, studio):
+    for interni, verifica in pieghe([esempi[i].riquadro for i in studio]):
+        if interni and verifica:
+            break
+    else:
+        raise ValueError("Completa altri riquadri lontani fra loro per scegliere la soglia.")
+    allievo = crea()
+    allievo.impara([esempi[i] for i in interni], SEME)
+    voti = {n / 10: [] for n in range(1, 10)}
+    for i in verifica:
+        e = esempi[i]
+        p = allievo.guarda(e)
+        for soglia, parziali in voti.items():
+            parziali.append(vota(e.disegni, linee(p, e.griglia, soglia), e.riquadro))
+    migliore = max(voti, key=lambda s: somma(voti[s]).f1)
+    return migliore, interni, verifica
+
+
+def _risultato(voti):
+    if not voti:
+        return {"riquadri": 0}
+    totale = somma(voti)
+    limiti = intervalli(voti, SEME)
+    return {
+        "riquadri": len(voti),
+        "metri": asdict(totale),
+        **{nome: getattr(totale, nome) for nome in limiti},
+        "intervalli": limiti,
+    }
+
+
+def _errori(e, trovate, ambienti, inganni):
+    r = e.riquadro
+    esclusi = punti_di(e.disegni, ("asfalto", "incerto"), r)
+    for errore, linee_da_contare, altre in (
+        ("mancanti", e.disegni, trovate),
+        ("falsi", trovate, e.disegni),
+    ):
+        riferimento = punti_di(altre, NATURALI, r)
+        for tipo, xy in linee_da_contare:
+            if tipo not in NATURALI:
+                continue
+            punti = campioni(xy, r)
+            if errore == "falsi":
+                punti = punti[~vicini(punti, esclusi, 5)]
+            if not len(punti):
+                continue
+            righe, colonne = rowcol(e.griglia, *punti.T)
+            metri_alberi = e.terreno[4, righe, colonne].mean() * 20
+            ambiente = "bosco" if metri_alberi > 2 else "aperto"
+            sbagliati = punti[~vicini(punti, riferimento, 5)]
+            ambienti[ambiente][errore] += len(sbagliati)
+            if errore == "falsi":
+                for nome in inganni:
+                    inganno = punti_di(e.disegni, (nome,), r)
+                    inganni[nome] += int(np.count_nonzero(vicini(sbagliati, inganno, 5)))
+
+
+def _valuta(crea, esempi, modi, divisioni):
+    inizio = perf_counter()
+    voti = {}
+    dettagli = []
+    inganni = dict.fromkeys(INGANNI, 0)
+    ambienti = {nome: {"mancanti": 0, "falsi": 0} for nome in ("bosco", "aperto")}
+    for studio, prova in divisioni:
+        soglia, interni, verifica = _soglia(crea, esempi, studio)
+        allievo = crea()
+        allievo.impara([esempi[i] for i in studio], SEME)
+        for i in prova:
+            e = esempi[i]
+            trovate = linee(allievo.guarda(e), e.griglia, soglia)
+            voti[i] = vota(e.disegni, trovate, e.riquadro)
+            _errori(e, trovate, ambienti, inganni)
+        dettagli.append(
+            {
+                "studio": studio,
+                "prova": prova,
+                "soglia": soglia,
+                "studio_interno": interni,
+                "verifica": verifica,
+            }
+        )
+    return {
+        "tutti": _risultato(list(voti.values())),
+        "sorteggiati": _risultato([v for i, v in voti.items() if modi[i] == "sorteggiato"]),
+        "pieghe": dettagli,
+        "inganni": inganni,
+        "ambienti": ambienti,
+        "secondi": perf_counter() - inizio,
+    }
+
+
+def _testo(pagella):
+    righe = [
+        "# Pagella",
+        "",
+        f"Studio del {pagella['data']}. Seme {pagella['seme']}.",
+        f"Codice `{pagella['versione']}`. Lezioni `{pagella['impronta']}`.",
+        "",
+        "Il voto sui riquadri sorteggiati misura il risultato senza la scelta di chi insegna.",
+        "Gli intervalli al 95% si ottengono ricampionando i riquadri.",
+        "",
+    ]
+    for nome, candidato in pagella["candidati"].items():
+        righe.extend([f"## {nome}", "", f"Tempo impiegato {candidato['secondi']:.2f} s.", ""])
+        for gruppo in ("tutti", "sorteggiati"):
+            valori = candidato[gruppo]
+            righe.extend([f"### Riquadri {gruppo} ({valori['riquadri']})", ""])
+            if not valori["riquadri"]:
+                righe.extend(["Nessun voto disponibile.", ""])
+                continue
+            metri = valori["metri"]
+            righe.extend(
+                [
+                    f"Ritrovati {metri['ritrovati']} m su {metri['disegnati']} m disegnati.",
+                    f"Giusti {metri['giusti']} m su {metri['trovati']} m proposti.",
+                    "",
+                ]
+            )
+            for misura, (a, b) in valori["intervalli"].items():
+                righe.append(f"- {misura.capitalize()} {valori[misura]:.1%} (da {a:.1%} a {b:.1%})")
+            righe.append("")
+        righe.extend(["### Errori su tutti i riquadri", ""])
+        for ambiente, conteggi in candidato["ambienti"].items():
+            righe.append(
+                f"- {ambiente.capitalize()}, {conteggi['falsi']} m falsi e "
+                f"{conteggi['mancanti']} m mancanti."
+            )
+        for tipo, metri in candidato["inganni"].items():
+            righe.append(f"- {tipo.capitalize()}, {metri} m falsi entro 5 m dal disegno.")
+        righe.append("")
+    return "\n".join(righe)
+
+
+def studia(
+    candidati: dict[str, Callable[[], Allievo]],
+    esempi: Sequence[Esempio],
+    modi: dict[str, str],
+    uscita: Path,
+) -> dict:
+    ordinati = sorted(esempi, key=lambda e: e.riquadro.id)
+    riquadri = [e.riquadro for e in ordinati]
+    controlla(riquadri)
+    divisioni = pieghe(riquadri)
+    per_id = {e.riquadro.id: e for e in ordinati}
+    versione = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True
+    ).strip()
+    pagella = {
+        "data": datetime.now().astimezone().isoformat(),
+        "versione": versione,
+        "seme": SEME,
+        "impronta": _impronta(ordinati, modi),
+        "candidati": {
+            nome: _valuta(crea, per_id, modi, divisioni) for nome, crea in candidati.items()
+        },
+    }
+    uscita.mkdir(parents=True, exist_ok=True)
+    (uscita / "pagella.json").write_text(
+        json.dumps(pagella, indent=2, allow_nan=False) + "\n", "utf-8"
+    )
+    (uscita / "pagella.md").write_text(_testo(pagella), "utf-8")
+    return pagella
