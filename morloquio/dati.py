@@ -70,18 +70,23 @@ def prepara(fogli: Path, uscita: Path = PRONTI) -> dict[str, list[str]]:
     return scartati
 
 
+def controlla_griglia(foglio: rasterio.DatasetReader) -> None:
+    """I bordi dei riquadri devono cadere esattamente tra i pixel del mosaico."""
+    nord = zona.ORIGINE[1] + zona.BLOCCO * zona.RIGHE
+    if foglio.crs != zona.CRS or foglio.transform != from_origin(zona.ORIGINE[0], nord, 1, 1):
+        raise ValueError("Griglia LiDAR inattesa. Controlla il mosaico a 1 m.")
+
+
 @lru_cache
 def coperti(mosaico: Path = PRONTI / "dtm.tif") -> frozenset[str]:
-    """Riquadri in cui il LiDAR c'è per almeno il 99% della superficie."""
+    """Riquadri di lezione in cui il LiDAR c'è per almeno il 99% della superficie."""
     lato = zona.LATO // 5
+    aperti = set()
     with rasterio.open(mosaico) as foglio:
-        valido = foglio.read(1, out_shape=(foglio.height // 5, foglio.width // 5)) > VUOTO
-    righe, colonne = valido.shape[0] // lato, valido.shape[1] // lato
-    quota = valido.reshape(righe, lato, colonne, lato).mean((1, 3))
-    nord = zona.ORIGINE[1] + zona.BLOCCO * zona.RIGHE
-    return frozenset(
-        r.id
-        for blocco in zona.BLOCCHI
-        for r in zona.riquadri(blocco)
-        if quota[(nord - r.nord) // zona.LATO, (r.ovest - zona.ORIGINE[0]) // zona.LATO] >= 0.99
-    )
+        controlla_griglia(foglio)
+        for r in zona.lezioni():
+            finestra = foglio.window(r.ovest, r.sud, r.est, r.nord)
+            quote = foglio.read(1, window=finestra, out_shape=(lato, lato))
+            if (quote > VUOTO).mean() >= 0.99:
+                aperti.add(r.id)
+    return frozenset(aperti)

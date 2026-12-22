@@ -7,8 +7,11 @@ import sys
 import urllib.error
 import urllib.request
 
+import numpy as np
 import pytest
-from test_dati import mosaico  # noqa: F401
+from PIL import Image
+from pyproj import Transformer
+from test_dati import confine, mosaico, vieta_letture_sigillate  # noqa: F401
 from test_quaderno import tratto
 
 from morloquio import lezioni, muro, sito, sportello, tessere, zona
@@ -54,6 +57,34 @@ def test_il_rilievo_del_sito(cartella, mosaico):  # noqa: F811
     assert tessere.rilievo(16, 35622, 25262, mosaico) and tessera.read_bytes()[8:12] == b"WEBP"
     pagina = (sito.lezioni.PAGINE / "lezioni.js").read_text()
     assert f"minZoom: {min(sito.ZOOM)}," in pagina and f"maxNativeZoom: {max(sito.ZOOM)}," in pagina
+
+
+@pytest.mark.parametrize("zoom", [12, 17])
+@pytest.mark.usefixtures("vieta_letture_sigillate")
+def test_il_rilievo_pubblicato_si_ferma_prima_della_fascia(
+    confine,  # noqa: F811
+    zoom,
+    monkeypatch,
+    tmp_path,
+):
+    file, r = confine
+    proiezione = Transformer.from_crs(zona.CRS, 3857, always_xy=True)
+    x, y = proiezione.transform(r.ovest + zona.LATO / 2, r.nord)
+    lato = 2 * tessere.MERCATORE / 2**zoom
+    colonna, riga = int((x + tessere.MERCATORE) / lato), int((tessere.MERCATORE - y) / lato)
+    monkeypatch.setattr(sito, "ZOOM", [zoom])
+    monkeypatch.setattr(tessere, "della_zona", lambda z: [(z, colonna, riga)])
+    assert sito._rilievo(tmp_path, file) == 1
+    (tessera,) = (tmp_path / "rilievo").rglob("*.webp")
+    alfa = np.asarray(Image.open(tessera).convert("RGBA"))[:, :, 3]
+    i, j = np.indices(alfa.shape)
+    _, nord = proiezione.transform(
+        (colonna + (j + 0.5) / tessere.PIXEL) * lato - tessere.MERCATORE,
+        tessere.MERCATORE - (riga + (i + 0.5) / tessere.PIXEL) * lato,
+        direction="INVERSE",
+    )
+    assert alfa[nord < r.nord].any()
+    assert not alfa[nord >= r.nord].any()
 
 
 def test_la_funzione_parte_leggera(cartella):

@@ -11,11 +11,13 @@ import threading
 import urllib.error
 from collections.abc import Iterator
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 import rasterio
 from PIL import Image
+from pyproj import Transformer
 from rasterio.transform import array_bounds, from_origin
 from rasterio.transform import from_bounds as transform_from_bounds
 from rasterio.warp import Resampling, reproject, transform_bounds
@@ -23,7 +25,7 @@ from rasterio.windows import Window, from_bounds
 from scipy.ndimage import gaussian_filter
 
 from morloquio import muro, zona
-from morloquio.dati import DATI, PRONTI, VUOTO
+from morloquio.dati import DATI, PRONTI, VUOTO, controlla_griglia
 
 MERCATORE = math.pi * 6_378_137
 PIXEL = 256
@@ -34,6 +36,7 @@ FOTO = (
     "/tile/1.0.0/AgEA_Ortofoto_AgEA_2024/default/GoogleMapsCompatible/{z}/{y}/{x}"
 )
 _scaricamenti = threading.BoundedSemaphore(4)
+_metri = Transformer.from_crs(3857, zona.CRS, always_xy=True)
 
 
 def _png(immagine: Image.Image) -> bytes:
@@ -98,6 +101,39 @@ def ombreggia(quote: np.ndarray, passo: float) -> np.ndarray:
     return np.clip((0.45 * piano + 0.35 * luce + 0.20 * locale - 0.25) / 0.60, 0, 1)
 
 
+def _intervalli(inizio: int, lunghezza: int, campioni: int):
+    """Separa i campioni ai bordi dei riquadri senza spostare la griglia quando si riduce."""
+    pixel = inizio + ((np.arange(campioni) + 0.5) * lunghezza / campioni).astype(int)
+    cambi = np.flatnonzero(np.diff(pixel // zona.LATO)) + 1
+    for a, b in pairwise([0, *cambi, campioni]):
+        yield slice(a, b), pixel[a:b]
+
+
+def _leggi(foglio, finestra, forma):
+    ovest, sud, est, nord = foglio.window_bounds(finestra)
+    sigilli = []
+    for x, y in map(zona.angolo, zona.esame()):
+        x0, y0 = x - zona.FASCIA, y - zona.FASCIA
+        x1, y1 = x + zona.BLOCCO + zona.FASCIA, y + zona.BLOCCO + zona.FASCIA
+        if ovest < x1 and est > x0 and sud < y1 and nord > y0:
+            sigilli.append((x0, y0, x1, y1))
+    if not sigilli:
+        return foglio.read(1, window=finestra, out_shape=forma), sigilli
+
+    quote = np.full(forma, VUOTO, "float32")
+    righe = _intervalli(finestra.row_off, finestra.height, forma[0])
+    colonne = list(_intervalli(finestra.col_off, finestra.width, forma[1]))
+    for i, y in righe:
+        for j, x in colonne:
+            centro = foglio.transform @ (x[0] + 0.5, y[0] + 0.5)
+            if zona.sigillato(*centro):
+                continue
+            parte = Window(x[0], y[0], x[-1] - x[0] + 1, y[-1] - y[0] + 1)
+            dati = foglio.read(1, window=parte)
+            quote[i, j] = dati[np.ix_(y - y[0], x - x[0])]
+    return quote, sigilli
+
+
 @lru_cache(maxsize=1024)
 def rilievo(z: int, x: int, y: int, mosaico: Path = PRONTI / "dtm.tif") -> bytes | None:
     """Tessera PNG del rilievo, trasparente dove manca il LiDAR. None se è tutta vuota."""
@@ -113,6 +149,7 @@ def rilievo(z: int, x: int, y: int, mosaico: Path = PRONTI / "dtm.tif") -> bytes
     )
     quadro = transform_bounds(3857, zona.CRS, *array_bounds(lato, lato, griglia))
     with rasterio.open(mosaico) as foglio:
+        controlla_griglia(foglio)
         ideale = from_bounds(*quadro, foglio.transform)
         colonna, riga = max(0, math.floor(ideale.col_off)), max(0, math.floor(ideale.row_off))
         larghezza = min(foglio.width, math.ceil(ideale.col_off + ideale.width)) - colonna
@@ -127,7 +164,9 @@ def rilievo(z: int, x: int, y: int, mosaico: Path = PRONTI / "dtm.tif") -> bytes
             math.ceil(finestra.height / riduzione),
             math.ceil(finestra.width / riduzione),
         )
-        sorgente = foglio.read(1, window=finestra, out_shape=forma)
+        sorgente, sigilli = _leggi(foglio, finestra, forma)
+        if not (sorgente > VUOTO).any():
+            return None
         posizione = transform_from_bounds(*foglio.window_bounds(finestra), forma[1], forma[0])
     quote = np.full((lato, lato), np.nan, "float32")
     reproject(
@@ -142,6 +181,14 @@ def rilievo(z: int, x: int, y: int, mosaico: Path = PRONTI / "dtm.tif") -> bytes
         resampling=Resampling.bilinear,
     )
     pieno = np.isfinite(quote)
+    if sigilli:
+        # La riproiezione può estendere i pixel liberi oltre il confine.
+        i, j = np.nonzero(pieno)
+        xx, yy = griglia @ (j + 0.5, i + 0.5)
+        est, nord = _metri.transform(xx, yy)
+        for x0, y0, x1, y1 in sigilli:
+            chiusi = (est >= x0) & (est < x1) & (nord >= y0) & (nord < y1)
+            pieno[i[chiusi], j[chiusi]] = False
     dentro = slice(BORDO, BORDO + PIXEL), slice(BORDO, BORDO + PIXEL)
     if not pieno[dentro].any():
         return None

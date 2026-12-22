@@ -6,6 +6,57 @@ from rasterio.transform import from_origin
 from morloquio import dati, tessere, zona
 
 
+@pytest.fixture
+def confine(tmp_path):
+    """Un riquadro di lezione e i due a nord, con la stessa quota anche oltre il confine."""
+    r = next(r for r in zona.lezioni() if zona.sigillato(r.ovest, r.nord))
+    file = tmp_path / "confine.tif"
+    ovest, sud = zona.ORIGINE
+    altezza = zona.BLOCCO * zona.RIGHE
+    with rasterio.open(
+        file,
+        "w",
+        driver="GTiff",
+        count=1,
+        dtype="float32",
+        width=zona.BLOCCO * len(zona.COLONNE),
+        height=altezza,
+        transform=from_origin(ovest, sud + altezza, 1, 1),
+        crs=zona.CRS,
+        nodata=dati.VUOTO,
+        tiled=True,
+        sparse_ok=True,
+    ) as f:
+        finestra = f.window(r.ovest, r.sud, r.est, r.nord + 2 * zona.LATO)
+        f.write(np.full((3 * zona.LATO, zona.LATO), 100, "float32"), 1, window=finestra)
+    return file, r
+
+
+@pytest.fixture
+def vieta_letture_sigillate(monkeypatch):
+    leggi = rasterio.DatasetReader.read
+
+    def controlla(foglio, *args, **kwargs):
+        finestra = kwargs.get("window")
+        assert finestra is not None, "Lettura dell'intero mosaico"
+        ovest, sud, est, nord = foglio.window_bounds(finestra)
+        for x, y in map(zona.angolo, zona.esame()):
+            assert (
+                est <= x - zona.FASCIA
+                or ovest >= x + zona.BLOCCO + zona.FASCIA
+                or nord <= y - zona.FASCIA
+                or sud >= y + zona.BLOCCO + zona.FASCIA
+            ), "Lettura di una finestra sigillata"
+        return leggi(foglio, *args, **kwargs)
+
+    monkeypatch.setattr(rasterio.DatasetReader, "read", controlla)
+
+
+def test_copertura_solo_sui_riquadri_liberi(confine, vieta_letture_sigillate):
+    file, r = confine
+    assert dati.coperti(file) == {r.id}
+
+
 @pytest.fixture(scope="module")
 def mosaico(tmp_path_factory):
     """Due fogli finti affiancati, con pendenza costante, più un foglio rotto."""
