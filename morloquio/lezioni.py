@@ -4,6 +4,7 @@ import hashlib
 import os
 import platform
 import subprocess
+import threading
 import webbrowser
 from functools import lru_cache
 from http.server import ThreadingHTTPServer
@@ -85,11 +86,13 @@ class SportelloLocale(Sportello):
         return self.server.sorteggio
 
     def leggi(self, domanda):
-        return domanda(self.server.quaderno)
+        with self.server.turno:
+            return domanda(self.server.quaderno)
 
     def cambia(self, azione) -> dict:
-        azione(self.server.quaderno)
-        return stato(self.server.quaderno, self.ordine)
+        with self.server.turno:
+            azione(self.server.quaderno)
+            return stato(self.server.quaderno, self.ordine)
 
     def altro(self):
         if self.path in FILE:
@@ -118,6 +121,8 @@ class Tavolo(ThreadingHTTPServer):
 
     def __init__(self, porta: int, quaderno: Quaderno, ordine: tuple[str, ...]):
         super().__init__(("127.0.0.1", porta), SportelloLocale)
+        # Il ripasso non deve iniziare fra il controllo del giro e la lettura dei tratti.
+        self.turno = threading.Lock()
         self.quaderno, self.sorteggio = quaderno, ordine
 
 

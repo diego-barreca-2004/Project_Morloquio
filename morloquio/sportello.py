@@ -27,17 +27,23 @@ def prossimo(quaderno: Quaderno, ordine: Sequence[str]) -> str | None:
 
 
 def stato(quaderno: Quaderno, ordine: Sequence[str]) -> dict:
+    ripasso = quaderno.ripasso_in_corso()
     return {
-        "tratti": quaderno.tratti(),
+        "ripasso": ripasso,
+        "da_ripassare": quaderno.da_ripassare(),
+        "tratti": quaderno.tratti_ripasso(ripasso) if ripasso else quaderno.tratti(),
         "completi": quaderno.completi(),
-        "tracce": quaderno.tracce(),
-        "proposte": quaderno.proposte(),
-        "prossimo": prossimo(quaderno, ordine),
+        "tracce": [] if ripasso else quaderno.tracce(),
+        "proposte": [] if ripasso else quaderno.proposte(),
+        "prossimo": None if ripasso else prossimo(quaderno, ordine),
     }
 
 
 def _riquadro(quaderno: Quaderno, ordine: Sequence[str], d: dict) -> None:
     identificativo, completo = d.get("id"), d.get("completo")
+    if d.get("modo") == "ripasso":
+        quaderno.completa(identificativo, completo, "ripasso")
+        return
     if completo is (identificativo in list(quaderno.completi())):
         return  # Richiesta ripetuta: segnarla di nuovo cambierebbe il modo in «scelto».
     modo = "sorteggiato" if identificativo == prossimo(quaderno, ordine) else "scelto"
@@ -72,6 +78,21 @@ AZIONI = {
 }
 
 
+def _applica(q: Quaderno, ordine: Sequence[str], percorso: str, d: dict) -> None:
+    ripasso = q.ripasso_in_corso()
+    if percorso in ("/tratto", "/tratto/ritira"):
+        esigi(
+            d.get("riquadro") == ripasso and d.get("giro", 1) == (2 if ripasso else 1),
+            "Il giro è cambiato. Ricarica la pagina.",
+        )
+    elif ripasso:
+        esigi(
+            percorso == "/riquadro" and d.get("modo") == "ripasso" and d.get("id") == ripasso,
+            "Finisci prima il ripasso.",
+        )
+    AZIONI[percorso](q, ordine, d)
+
+
 class Sportello(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     massimo = 20_000_000
@@ -103,8 +124,11 @@ class Sportello(BaseHTTPRequestHandler):
         if self.path == "/stato":
             return self.rispondi(self.leggi(lambda q: stato(q, self.ordine)))
         if self.path == "/lezioni.geojson":
+            dati = self.leggi(lambda q: None if q.ripasso_in_corso() else q.esporta())
+            if dati is None:
+                return self.errore("Finisci il ripasso prima di scaricare le lezioni.", 409)
             return self.rispondi(
-                self.leggi(Quaderno.esporta),
+                dati,
                 "application/geo+json",
                 Content_Disposition='attachment; filename="lezioni.geojson"',
             )
@@ -123,13 +147,12 @@ class Sportello(BaseHTTPRequestHandler):
             massimo = self.massimo // 1_000_000
             return self.errore(f"Il file è troppo grande: il massimo è {massimo} MB.", 413)
         corpo = self.rfile.read(int(lunghezza))
-        azione = AZIONI.get(self.path)
-        if not azione:
+        if self.path not in AZIONI:
             return self.errore("Pagina inesistente.", 404)
         try:
             d = json.loads(corpo)
             esigi(isinstance(d, dict), "Scheda non valida.")
-            dopo = self.cambia(lambda q: azione(q, self.ordine, d))
+            dopo = self.cambia(lambda q: _applica(q, self.ordine, self.path, d))
         except Rifiuto as motivo:
             return self.errore(str(motivo), 400)
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):

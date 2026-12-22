@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -302,3 +303,99 @@ def test_un_quaderno_di_prima_delle_proposte_si_legge_ancora(quaderno, sito):
         db.execute("DROP TABLE proposte")
     quaderno.unisci(sito.percorso)
     assert len(quaderno.tratti()) == 1 and len(Quaderno(sito.percorso).tratti()) == 1
+
+
+def test_un_quaderno_vecchio_si_legge_ancora(quaderno, sito):
+    vecchio = tratto()
+    corpo = {k: v for k, v in vecchio.items() if k != "id"}
+    with sqlite3.connect(sito.percorso) as db:
+        db.execute(
+            "INSERT INTO tratti VALUES (?, '', NULL, 100, ?)",
+            (vecchio["id"], json.dumps(corpo, sort_keys=True)),
+        )
+    quaderno.unisci(sito.percorso)
+    for q in (quaderno, sito):
+        assert q.tratti()[0]["giro"] == 1
+        q.salva(vecchio)
+        assert len(q.tratti()) == 1
+
+
+def test_il_ripasso_aspetta_un_giorno(quaderno, monkeypatch):
+    ora = datetime.now(UTC)
+    monkeypatch.setattr("morloquio.quaderno.adesso", lambda: ora.isoformat())
+    quaderno.completa("C4-43", True, "sorteggiato")
+    assert quaderno.da_ripassare(ora + timedelta(hours=24, microseconds=-1)) is None
+    with pytest.raises(Rifiuto):
+        quaderno.completa("C4-43", False, "ripasso")
+    ora += timedelta(hours=24)
+    assert quaderno.da_ripassare(ora) == "C4-43"
+    quaderno.completa("C4-43", False, "scelto")
+    assert quaderno.da_ripassare(ora) is None
+    quaderno.completa("C4-43", True, "scelto")
+    assert quaderno.da_ripassare(ora) is None
+
+
+def test_ripasso_due_per_modo_in_ordine_di_impronta(quaderno, monkeypatch):
+    ora = datetime.now(UTC)
+    monkeypatch.setattr("morloquio.quaderno.adesso", lambda: ora.isoformat())
+    for n in range(34, 40):
+        quaderno.completa(f"C4-{n}", True, "scelto" if n < 37 else "sorteggiato")
+    ora += timedelta(hours=25)
+    for nome in ("C4-37", "C4-38", "C4-36", "C4-34"):
+        assert quaderno.da_ripassare(ora) == nome
+        quaderno.completa(nome, False, "ripasso")
+        assert quaderno.da_ripassare(ora) is None
+        ora += timedelta(seconds=1)
+        quaderno.completa(nome, True, "ripasso")
+        assert quaderno.ripassi()[nome] == ([], [])
+    assert quaderno.da_ripassare(ora) is None
+    assert len(quaderno.completi()) == 6
+    quaderno.completa("C4-37", False, "scelto")
+    assert quaderno.da_ripassare(ora) is None
+
+
+def test_riaprire_non_azzera_la_quota_dei_ripassi(quaderno, monkeypatch):
+    ora = datetime.now(UTC)
+    monkeypatch.setattr("morloquio.quaderno.adesso", lambda: ora.isoformat())
+    for nome in ("C4-34", "C4-35", "C4-36"):
+        quaderno.completa(nome, True, "sorteggiato")
+    ora += timedelta(hours=25)
+    for _ in range(2):
+        scelto = quaderno.da_ripassare(ora)
+        quaderno.completa(scelto, False, "ripasso")
+        quaderno.completa(scelto, True, "ripasso")
+        quaderno.completa(scelto, False, "scelto")
+    assert quaderno.da_ripassare(ora) is None
+
+
+def test_il_ripasso_non_entra_nelle_lezioni(quaderno, sito, monkeypatch):
+    primo = tratto(punti=punti((-30, 20), (280, 20)))
+    sito.salva(primo)
+    sito.salva(tratto(punti=punti((300, 30), (380, 30))))
+    with monkeypatch.context() as m:
+        m.setattr("morloquio.quaderno.adesso", lambda: "2020-01-01T00:00:00+00:00")
+        sito.completa(RIQUADRO.id, True, "scelto")
+    prima = sito.esporta()
+    sito.completa(RIQUADRO.id, False, "ripasso")
+    secondo = tratto(giro=2, tipo="fosso")
+    sito.salva(secondo)
+    assert sito.ripassi() == {}
+    quaderno.unisci(sito.percorso)
+    assert quaderno.ripasso_in_corso() == RIQUADRO.id
+    sito.completa(RIQUADRO.id, True, "ripasso")
+    quaderno.unisci(sito.percorso)
+    assert quaderno.unisci(sito.percorso) == 0
+    for q in (quaderno, sito):
+        assert q.ripasso_in_corso() is None
+        assert q.esporta() == prima and all(t["giro"] == 1 for t in q.tratti())
+        assert q.ripassi()[RIQUADRO.id] == (
+            [("sentiero", zona.in_metri(primo["punti"]))],
+            [("fosso", zona.in_metri(secondo["punti"]))],
+        )
+        assert q.ripassi_con_proposte() == set()
+
+
+@pytest.mark.parametrize("giro", [0, 2, 3, 1.0, True, None, "1"])
+def test_niente_secondo_giro_senza_ripasso(quaderno, giro):
+    with pytest.raises(Rifiuto):
+        quaderno.salva(tratto(giro=giro))

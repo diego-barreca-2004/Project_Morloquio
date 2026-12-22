@@ -207,3 +207,16 @@ def test_quaderno_troppo_grande_per_il_sito(sito, monkeypatch):
     stato, corpo, _ = chiama(sito, "/tratto", tratto(nota="x" * 100))
     assert stato == 400 and "traccia" in corpo["errore"]
     assert len(chiama(sito, "/stato")[1]["tratti"]) == 1
+
+
+def test_una_richiesta_ripetuta_non_rivela_il_primo_giro(sito, monkeypatch):
+    nuvola = sito.RequestHandlerClass.nuvola
+    altro = Nuvola(nuvola.archivio)
+    d = tratto()
+    with monkeypatch.context() as m:
+        m.setattr("morloquio.quaderno.adesso", lambda: "2020-01-01T00:00:00+00:00")
+        chiama(sito, "/tratto", d)
+        chiama(sito, "/riquadro", {"id": "C4-37", "completo": True})
+    altro.cambia(lambda q: q.completa("C4-37", False, "ripasso"))
+    assert chiama(sito, "/tratto", d)[0] == 400
+    assert chiama(sito, "/stato")[1]["tratti"] == []

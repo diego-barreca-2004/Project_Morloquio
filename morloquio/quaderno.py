@@ -12,7 +12,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from morloquio import zona
@@ -22,7 +22,8 @@ INGANNI = ("fosso", "muretto", "altro")
 TIPI = (*VIE, *INGANNI, "incerto")
 FONTI = ("visto", "passato", "riferito")
 PERCORRIBILE = ("si", "no", "non_so")
-MODI = ("scelto", "sorteggiato")
+MODI = ("scelto", "sorteggiato", "ripasso")
+type Linea = tuple[str, list[tuple[float, float]]]
 CAMPI = ("tipo", "fonte", "quando", "percorribile", "nota", "punti")
 METRI = (5, 5_000)
 COPIE = 20
@@ -72,6 +73,8 @@ def controlla_posto(est: float, nord: float) -> zona.Riquadro:
 
 
 def controlla(d: dict) -> float:
+    giro = d.get("giro", 1)
+    esigi(type(giro) is int and giro in (1, 2), "Giro non valido. Ricarica la pagina.")
     esigi(
         isinstance(d.get("id"), str) and re.fullmatch("[0-9a-f]{32}", d["id"]), "Scheda non valida."
     )
@@ -116,6 +119,23 @@ def _controlla_dentro(identificativo: str, punti: list[list[float]]) -> None:
         )
 
 
+def _attraversa(r: zona.Riquadro, punti: list[tuple[float, float]]) -> bool:
+    """Un segmento può attraversare il riquadro anche con entrambi gli estremi fuori."""
+    for a, b in itertools.pairwise(punti):
+        inizio, fine = 0.0, 1.0
+        for x, y, minimo in zip(a, b, (r.ovest, r.sud), strict=True):
+            if x == y:
+                if not minimo <= x < minimo + zona.LATO:
+                    break
+                continue
+            u, v = (minimo - x) / (y - x), (minimo + zona.LATO - x) / (y - x)
+            inizio, fine = max(inizio, min(u, v)), min(fine, max(u, v))
+        else:
+            if inizio < fine:
+                return True
+    return False
+
+
 class Quaderno:
     def __init__(self, percorso: Path):
         self.percorso = Path(percorso)
@@ -143,31 +163,53 @@ class Quaderno:
 
     def salva(self, d: dict) -> None:
         metri = controlla(d)
-        corpo = json.dumps({c: d[c] for c in CAMPI}, sort_keys=True, ensure_ascii=False)
+        ripasso = self.ripasso_in_corso()
+        giro = d.get("giro", 1)
+        esigi(giro == (2 if ripasso else 1), "Il giro è cambiato. Ricarica la pagina.")
+        dati = {c: d[c] for c in CAMPI} | {"giro": giro}
+        if ripasso:
+            _controlla_dentro(ripasso, d["punti"])
+            dati["riquadro"] = ripasso
+        corpo = json.dumps(dati, sort_keys=True, ensure_ascii=False)
         with self._apri() as db:
             db.execute(
                 "INSERT OR IGNORE INTO tratti VALUES (?, ?, NULL, ?, ?)",
                 (d["id"], adesso(), metri, corpo),
             )
             scritto = db.execute("SELECT corpo FROM tratti WHERE id = ?", (d["id"],)).fetchone()[0]
-        esigi(scritto == corpo, "Questo tratto è già salvato con dati diversi. Ricarica la pagina.")
+        esigi(
+            {"giro": 1} | json.loads(scritto) == dati,
+            "Questo tratto è già salvato con dati diversi. Ricarica la pagina.",
+        )
 
     def ritira(self, identificativo: str) -> None:
+        ripasso = self.ripasso_in_corso()
         with self._apri() as db:
+            riga = db.execute("SELECT corpo FROM tratti WHERE id = ?", (identificativo,)).fetchone()
+            if riga:
+                esigi(
+                    json.loads(riga[0]).get("riquadro") == ripasso,
+                    "Il tratto è di un altro giro. Ricarica la pagina.",
+                )
             db.execute(
                 "UPDATE tratti SET ritirato = ? WHERE id = ? AND ritirato IS NULL",
                 (adesso(), identificativo),
             )
 
     def tratti(self) -> list[dict]:
+        return self._tratti(1)
+
+    def _tratti(self, giro: int) -> list[dict]:
         with self._apri() as db:
             righe = db.execute(
                 """SELECT t.id, t.creato, t.metri, json_extract(p.corpo, '$.tipo'), t.corpo
                 FROM tratti t LEFT JOIN proposte p ON p.id = t.id
-                WHERE t.ritirato IS NULL ORDER BY t.rowid"""
+                WHERE t.ritirato IS NULL AND coalesce(json_extract(t.corpo, '$.giro'), 1) = ?
+                ORDER BY t.rowid""",
+                (giro,),
             ).fetchall()
         return [
-            {"id": i, "creato": c, "metri": m, "proposta": p} | json.loads(corpo)
+            {"id": i, "creato": c, "metri": m, "proposta": p, "giro": giro} | json.loads(corpo)
             for i, c, m, p, corpo in righe
         ]
 
@@ -227,6 +269,14 @@ class Quaderno:
     def completa(self, identificativo: str, completo: bool, modo: str) -> None:
         _controlla_riquadro(identificativo)
         esigi(isinstance(completo, bool) and modo in MODI, "Scheda non valida.")
+        in_corso = self.ripasso_in_corso()
+        if modo == "ripasso":
+            if self._ripassi().get(identificativo) is completo:
+                return
+            atteso = in_corso if completo else self.da_ripassare()
+            esigi(identificativo == atteso, "Ripasso non disponibile. Ricarica la pagina.")
+        else:
+            esigi(not in_corso, "Finisci prima il ripasso.")
         with self._apri() as db:
             db.execute(
                 "INSERT INTO riquadri VALUES (?, ?, ?, ?)",
@@ -235,12 +285,79 @@ class Quaderno:
 
     def completi(self) -> dict[str, str]:
         """Riquadri finiti, con il modo in cui sono stati scelti."""
+        return {i: modo for i, (modo, _) in self._primo_giro().items()}
+
+    def _primo_giro(self) -> dict[str, tuple[str, str]]:
         with self._apri() as db:
             righe = db.execute(
-                "SELECT id, completo, modo FROM riquadri ORDER BY quando, rowid"
+                """SELECT id, completo, modo, quando FROM riquadri
+                WHERE modo != 'ripasso' ORDER BY quando, rowid"""
             ).fetchall()
-        ultimo = {identificativo: (completo, modo) for identificativo, completo, modo in righe}
-        return {i: modo for i, (completo, modo) in ultimo.items() if completo}
+        ultimo = {i: (finito, modo, quando) for i, finito, modo, quando in righe}
+        return {i: (modo, quando) for i, (finito, modo, quando) in ultimo.items() if finito}
+
+    def _ripassi(self) -> dict[str, bool]:
+        with self._apri() as db:
+            righe = db.execute(
+                "SELECT id, completo FROM riquadri WHERE modo = 'ripasso' ORDER BY quando, rowid"
+            ).fetchall()
+        return {i: bool(finito) for i, finito in righe}
+
+    def ripasso_in_corso(self) -> str | None:
+        return next((i for i, finito in self._ripassi().items() if not finito), None)
+
+    def da_ripassare(self, oggi: datetime | None = None) -> str | None:
+        ripassi = self._ripassi()
+        if len(ripassi) >= 4 or not all(ripassi.values()):
+            return None
+        # Riaprire un riquadro non cambia il modo in cui è entrato nel ripasso.
+        modi, assegnati = {}, {}
+        with self._apri() as db:
+            for nome, modo in db.execute("SELECT id, modo FROM riquadri ORDER BY quando, rowid"):
+                if modo == "ripasso":
+                    assegnati.setdefault(nome, modi[nome])
+                else:
+                    modi[nome] = modo
+        primo = self._primo_giro()
+        limite = (oggi or datetime.fromisoformat(adesso())).astimezone(UTC) - timedelta(hours=24)
+        candidati = [
+            i
+            for i, (modo, quando) in primo.items()
+            if i not in ripassi
+            and datetime.fromisoformat(quando) <= limite
+            and sum(m == modo for m in assegnati.values()) < 2
+        ]
+        return min(
+            candidati,
+            key=lambda i: hashlib.sha256(f"morloquio-ripasso-1/{i}".encode()).digest(),
+            default=None,
+        )
+
+    def tratti_ripasso(self, identificativo: str) -> list[dict]:
+        return [t for t in self._tratti(2) if t["riquadro"] == identificativo]
+
+    def ripassi(self) -> dict[str, tuple[list[Linea], list[Linea]]]:
+        """Coppie concluse, in metri. La pagella taglia le linee sul bordo del riquadro."""
+        finiti = [i for i, pronto in self._ripassi().items() if pronto]
+        if not finiti:
+            return {}
+        primo = [(t["tipo"], zona.in_metri(t["punti"])) for t in self.tratti()]
+        coppie = {}
+        for i in finiti:
+            r = zona.riquadro(i)
+            prima = [(tipo, punti) for tipo, punti in primo if _attraversa(r, punti)]
+            dopo = [(t["tipo"], zona.in_metri(t["punti"])) for t in self.tratti_ripasso(i)]
+            coppie[i] = prima, dopo
+        return coppie
+
+    def ripassi_con_proposte(self) -> set[str]:
+        with self._apri() as db:
+            suggeriti = db.execute(
+                """SELECT DISTINCT p.riquadro FROM proposte p JOIN tratti t ON p.id = t.id
+                WHERE p.decisa IS NOT NULL AND t.ritirato IS NULL"""
+            ).fetchall()
+        ripassi = self._ripassi()
+        return {i for (i,) in suggeriti if ripassi.get(i)}
 
     def aggiungi_traccia(self, nome: str, inizio: str, linee: list[list[list[float]]]) -> None:
         with self._apri() as db:
@@ -294,7 +411,11 @@ class Quaderno:
                     WHERE decisa IS NOT NULL ORDER BY rowid"""
                 ).fetchall()
         for identificativo, *_, corpo in tratti:
-            controlla({"id": identificativo} | json.loads(corpo))
+            dati = json.loads(corpo)
+            controlla({"id": identificativo} | dati)
+            if dati.get("giro") == 2:
+                _controlla_riquadro(dati.get("riquadro"))
+                _controlla_dentro(dati["riquadro"], dati["punti"])
         for identificativo, *_, corpo in decise:
             controlla(_da_proposta(identificativo, json.loads(corpo)))
         for _, identificativo, *_ in riquadri:
@@ -308,8 +429,9 @@ class Quaderno:
             )
             db.executemany(
                 """INSERT INTO riquadri SELECT ?, ?, ?, ?
-                WHERE NOT EXISTS (SELECT 1 FROM riquadri WHERE quando = ? AND id = ?)""",
-                [(*r, *r[:2]) for r in riquadri],
+                WHERE NOT EXISTS (SELECT 1 FROM riquadri
+                WHERE quando = ? AND id = ? AND completo = ? AND modo = ?)""",
+                [(*r, *r) for r in riquadri],
             )
             db.executemany("INSERT OR IGNORE INTO proposte VALUES (?, ?, ?, ?, ?)", decise)
             return db.total_changes

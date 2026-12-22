@@ -60,7 +60,9 @@ class Nuvola:
         return self._usa(self._rileggi()[1], domanda)[0]
 
     def cambia[T](self, azione: Callable[[Quaderno], T]) -> T:
-        numero, contenuto = self._ricordo() or self._rileggi()
+        # Anche un'azione senza modifiche restituisce lo stato. Un altro telefono può
+        # aver iniziato un ripasso e nascosto i disegni da quando li abbiamo letti.
+        numero, contenuto = self._rileggi()
         for _ in range(TENTATIVI):
             esito, nuovo = self._usa(contenuto, azione)
             if nuovo == contenuto:

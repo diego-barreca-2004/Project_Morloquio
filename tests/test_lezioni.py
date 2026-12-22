@@ -36,8 +36,8 @@ def chiama(tavolo, percorso, dati=None, **testate):
     return risposta.status, contenuto
 
 
-def tratto(riquadro="C4-43", **cambi):
-    r = zona.riquadro(riquadro)
+def tratto(nome="C4-43", **cambi):
+    r = zona.riquadro(nome)
     punti = zona.in_gradi([(r.ovest + 20, r.sud + 20), (r.ovest + 90, r.sud + 60)])
     return {
         "id": uuid.uuid4().hex,
@@ -171,3 +171,50 @@ def test_una_conferma_sbagliata_non_chiude_il_riquadro(tavolo):
     for chi in ({"riquadro": "C4-43", "tipi": {}}, {"riquadro": "C4-43"}, {}):
         assert chiama(tavolo, "/proposte/conferma", chi)[0] == 400
     assert chiama(tavolo, "/stato")[1]["completi"] == {}
+
+
+def test_durante_il_ripasso_lo_stato_nasconde_i_vecchi_disegni(tavolo, monkeypatch):
+    q, vecchio = tavolo.quaderno, tratto()
+    q.salva(vecchio)
+    q.proponi("C4-44", [tratto("C4-44")])
+    q.aggiungi_traccia("giro", "", [vecchio["punti"]])
+    inizio = {"modo": "ripasso", "id": "C4-43", "completo": False}
+    with monkeypatch.context() as m:
+        m.setattr("morloquio.quaderno.adesso", lambda: "2020-01-01T00:00:00+00:00")
+        q.completa("C4-43", True, "sorteggiato")
+        assert chiama(tavolo, "/stato")[1]["da_ripassare"] is None
+        assert chiama(tavolo, "/riquadro", inizio)[0] == 400
+    assert chiama(tavolo, "/stato")[1]["da_ripassare"] == "C4-43"
+    assert chiama(tavolo, "/riquadro", inizio | {"id": "C4-44"})[0] == 400
+    for stato in (
+        chiama(tavolo, "/riquadro", inizio)[1],
+        chiama(tavolo, "/riquadro", inizio)[1],
+        chiama(tavolo, "/stato")[1],
+    ):
+        assert stato["ripasso"] == "C4-43"
+        assert stato["tratti"] == stato["tracce"] == stato["proposte"] == []
+    assert chiama(tavolo, "/lezioni.geojson")[0] == 409
+    secondo = tratto(giro=2, riquadro="C4-43")
+    for percorso, dati in (
+        ("/tratto", tratto()),
+        ("/tratto", secondo | {"riquadro": "C4-44"}),
+        ("/tratto", tratto("C4-44", giro=2, riquadro="C4-43")),
+        ("/tratto/ritira", {"id": vecchio["id"], "giro": 2, "riquadro": "C4-43"}),
+        ("/riquadro", {"id": "C4-43", "completo": False}),
+        ("/riquadro", inizio | {"id": "C4-44", "completo": True}),
+        ("/proposte", {"riquadro": "C4-44", "linee": [tratto("C4-44")]}),
+        ("/traccia/togli", {"id": 1}),
+    ):
+        assert chiama(tavolo, percorso, dati)[0] == 400, percorso
+    chiama(tavolo, "/tratto", secondo)
+    stato = chiama(tavolo, "/stato")[1]
+    assert [t["id"] for t in stato["tratti"]] == [secondo["id"]]
+    assert chiama(tavolo, "/tratto/ritira", secondo)[1]["tratti"] == []
+    for _ in range(2):
+        codice, stato = chiama(tavolo, "/riquadro", inizio | {"completo": True})
+        assert codice == 200 and stato["ripasso"] is None
+        assert stato["completi"] == {"C4-43": "sorteggiato"}
+        assert [t["id"] for t in stato["tratti"]] == [vecchio["id"]]
+        assert len(stato["proposte"]) == len(stato["tracce"]) == 1
+    assert chiama(tavolo, "/tratto", secondo)[0] == 400
+    assert q.ripassi()["C4-43"][1] == []
