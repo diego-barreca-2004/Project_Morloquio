@@ -166,3 +166,49 @@ def test_comando_con_quaderno_finto(tmp_path, monkeypatch):
     (file,) = (tmp_path / "runs").glob("????-??-??-????/pagella.json")
     risultato = json.loads(file.read_text())["candidati"]["semplice"]
     assert risultato["sorteggiati"]["f1"] > 0.8
+
+
+def test_nessuna_lezione_dal_contorno_di_un_blocco_escluso(lezioni, tmp_path):
+    r = zona.riquadro("C4-48")
+    bordo = versante(r)
+    bordo.griglia = from_origin(r.est - 70, r.nord, 0.5, 0.5)
+    bordo.disegni = tuple((tipo, xy + np.array([180, 0])) for tipo, xy in bordo.disegni)
+    bordo.bersaglio[:, 140:] = 2
+    bordo.terreno[4, :, 140:] = 1
+    lezioni.extend([bordo, versante(zona.riquadro("D4-25"))])
+    modi = {e.riquadro.id: "scelto" for e in lezioni}
+    osservati = []
+
+    class Controllo(Lettore):
+        def impara(self, esempi, seme):
+            super().impara(esempi, seme)
+            for e in esempi:
+                if e.riquadro == r and "D4" not in self.blocchi:
+                    osservati.append(e)
+
+    studia({"controllo": Controllo}, lezioni, modi, tmp_path / "studio")
+    assert len(osservati) >= 2
+    for e in osservati:
+        assert not e.peso[:, 140:].any()
+        assert not e.bersaglio[:, 140:].any()
+        assert not e.terreno[:, :, 140:].any()
+        assert e.peso[:, 0].all()
+    assert bordo.peso[:, 140:].all()
+
+
+def test_mancanti_coerenti_con_le_proposte_escluse(lezioni, tmp_path):
+    for e in lezioni:
+        via = e.disegni[0][1]
+        e.disegni = (("sentiero", via + np.array([0, 4])), ("asfalto", via - [0, 3]))
+    risultato = esegui(lezioni, tmp_path / "voti")["candidati"]["lettore"]
+    assert risultato["ambienti"]["bosco"]["mancanti"] == 12 * 70
+
+
+def test_una_seconda_scrittura_non_sovrascrive_la_pagella(lezioni, tmp_path):
+    cartella = tmp_path / "stesso-minuto"
+    cartella.mkdir()
+    file = cartella / "pagella.json"
+    file.write_text("studio simultaneo")
+    with pytest.raises(FileExistsError):
+        esegui(lezioni, cartella)
+    assert file.read_text() == "studio simultaneo"

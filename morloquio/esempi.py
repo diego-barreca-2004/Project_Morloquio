@@ -100,7 +100,10 @@ def _rilievo(z, superficie, valido):
         dentro = abs(striscia(1) - striscia(-1)) / 2
         rapporto = np.divide(dentro, fuori, out=np.ones_like(z), where=fuori > 1e-5)
         ripiano[meglio] = (1 - rapporto[meglio]).clip(0, 1)
-    locale = z - ndimage.gaussian_filter(z, 10)
+    # Il riempimento di un buco largo potrebbe portare nella media quote oltre il contorno.
+    media = ndimage.gaussian_filter(np.where(valido, z, 0), 10)
+    massa = ndimage.gaussian_filter(valido.astype("float32"), 10)
+    locale = z - np.divide(media, massa, out=media, where=massa > 0)
     canali = np.stack(
         [
             pendenza,

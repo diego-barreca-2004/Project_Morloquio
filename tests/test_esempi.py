@@ -5,7 +5,7 @@ from rasterio.transform import from_origin, rowcol
 
 from morloquio import zona
 from morloquio.dati import VUOTO
-from morloquio.esempi import prepara
+from morloquio.esempi import _rilievo, prepara
 
 R = zona.riquadro("C4-44")
 
@@ -132,3 +132,12 @@ def test_contorno_chiuso_prima_della_lettura(monkeypatch, mosaici):
     assert not e.valido[:, :128].any()
     assert not e.terreno[:, :, :128].any()
     assert e.valido[:, 128:].all()
+
+
+def test_un_buco_largo_non_porta_quote_da_oltre_il_contorno():
+    z = np.zeros((100, 180), np.float32)
+    valido = np.ones_like(z, dtype=bool)
+    valido[:, 61:125] = False
+    z[:, 125:] = 100
+    canali, _ = _rilievo(z, z, valido)
+    assert not canali[:, :, :122].any()

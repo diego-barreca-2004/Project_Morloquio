@@ -4,7 +4,7 @@ import hashlib
 import json
 import subprocess
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -14,7 +14,7 @@ from rasterio.transform import rowcol
 
 from morloquio import zona
 from morloquio.allievi import Allievo
-from morloquio.esempi import Esempio
+from morloquio.esempi import CONTORNO, Esempio
 from morloquio.pagella import NATURALI, campioni, intervalli, punti_di, somma, vicini, vota
 from morloquio.quaderno import INGANNI, controlla_posto
 from morloquio.vie import linee
@@ -62,6 +62,43 @@ def _impronta(esempi, modi):
     return impronta.hexdigest()
 
 
+def _isola(e, blocchi):
+    """Esclude anche le misure di terreno che guardano oltre il bordo del blocco."""
+    altezza, larghezza = e.peso.shape
+    x, _ = e.griglia @ (np.arange(larghezza) + 0.5, 0)
+    _, y = e.griglia @ (0, np.arange(altezza) + 0.5)
+    esclusi = np.zeros_like(e.peso, dtype=bool)
+    for blocco in blocchi:
+        ovest, sud = zona.angolo(blocco)
+        colonne = (x >= ovest - CONTORNO) & (x < ovest + zona.BLOCCO + CONTORNO)
+        righe = (y >= sud - CONTORNO) & (y < sud + zona.BLOCCO + CONTORNO)
+        esclusi[np.ix_(righe, colonne)] = True
+    if not esclusi.any():
+        return e
+
+    def oscura(dati):
+        if dati is None:
+            return None
+        copia = dati.copy()
+        copia[..., esclusi] = 0
+        return copia
+
+    return replace(
+        e,
+        terreno=oscura(e.terreno),
+        foto=oscura(e.foto),
+        direzione=oscura(e.direzione),
+        bersaglio=oscura(e.bersaglio),
+        peso=oscura(e.peso),
+        valido=~esclusi if e.valido is None else e.valido & ~esclusi,
+    )
+
+
+def _lezioni(esempi, studio, prova):
+    esclusi = {esempi[i].riquadro.blocco for i in prova}
+    return {i: replace(_isola(esempi[i], esclusi), disegni=()) for i in studio}
+
+
 def _soglia(crea, esempi, studio):
     for interni, verifica in pieghe([esempi[i].riquadro for i in studio]):
         if interni and verifica:
@@ -69,11 +106,11 @@ def _soglia(crea, esempi, studio):
     else:
         raise ValueError("Completa altri riquadri lontani fra loro per scegliere la soglia.")
     allievo = crea()
-    allievo.impara([esempi[i] for i in interni], SEME)
+    allievo.impara(list(_lezioni(studio, interni, verifica).values()), SEME)
     voti = {n / 10: [] for n in range(1, 10)}
     for i in verifica:
         e = esempi[i]
-        p = allievo.guarda(e)
+        p = allievo.guarda(studio[i])
         for soglia, parziali in voti.items():
             parziali.append(vota(e.disegni, linee(p, e.griglia, soglia), e.riquadro))
     migliore = max(voti, key=lambda s: somma(voti[s]).f1)
@@ -101,6 +138,8 @@ def _errori(e, trovate, ambienti, inganni):
         ("falsi", trovate, e.disegni),
     ):
         riferimento = punti_di(altre, NATURALI, r)
+        if errore == "mancanti":
+            riferimento = riferimento[~vicini(riferimento, esclusi, 5)]
         for tipo, xy in linee_da_contare:
             if tipo not in NATURALI:
                 continue
@@ -127,12 +166,13 @@ def _valuta(crea, esempi, modi, divisioni):
     inganni = dict.fromkeys(INGANNI, 0)
     ambienti = {nome: {"mancanti": 0, "falsi": 0} for nome in ("bosco", "aperto")}
     for studio, prova in divisioni:
-        soglia, interni, verifica = _soglia(crea, esempi, studio)
+        lezioni = _lezioni(esempi, studio, prova)
+        soglia, interni, verifica = _soglia(crea, esempi, lezioni)
         allievo = crea()
-        allievo.impara([esempi[i] for i in studio], SEME)
+        allievo.impara(list(lezioni.values()), SEME)
         for i in prova:
             e = esempi[i]
-            trovate = linee(allievo.guarda(e), e.griglia, soglia)
+            trovate = linee(allievo.guarda(replace(e, disegni=())), e.griglia, soglia)
             voti[i] = vota(e.disegni, trovate, e.riquadro)
             _errori(e, trovate, ambienti, inganni)
         dettagli.append(
@@ -220,8 +260,8 @@ def studia(
         },
     }
     uscita.mkdir(parents=True, exist_ok=True)
-    (uscita / "pagella.json").write_text(
-        json.dumps(pagella, indent=2, allow_nan=False) + "\n", "utf-8"
-    )
-    (uscita / "pagella.md").write_text(_testo(pagella), "utf-8")
+    with (uscita / "pagella.json").open("x", encoding="utf-8") as file:
+        file.write(json.dumps(pagella, indent=2, allow_nan=False) + "\n")
+    with (uscita / "pagella.md").open("x", encoding="utf-8") as file:
+        file.write(_testo(pagella))
     return pagella

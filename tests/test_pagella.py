@@ -74,3 +74,9 @@ def test_valgono_anche_due_disegni_ma_non_l_asfalto_trovato():
 
 def test_somma_in_metri():
     assert somma([Voto(10, 5, 5, 5), Voto(20, 10, 10, 10)]) == Voto(30, 15, 15, 15)
+
+
+@pytest.mark.parametrize("tipo", ["asfalto", "incerto"])
+def test_una_proposta_esclusa_non_ritrova_un_sentiero(tipo):
+    vere = [VERA, via((20, 57), (220, 57), tipo=tipo)]
+    assert vota(vere, [via((20, 54), (220, 54))], R) == Voto(200, 0, 0, 0)

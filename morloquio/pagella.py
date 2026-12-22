@@ -64,7 +64,7 @@ def vota(
     valutabili = proposte[~vicini(proposte, escluse, tolleranza)]
     return Voto(
         len(disegno),
-        np.count_nonzero(vicini(disegno, proposte, tolleranza)),
+        np.count_nonzero(vicini(disegno, valutabili, tolleranza)),
         len(valutabili),
         np.count_nonzero(vicini(valutabili, disegno, tolleranza)),
     )
