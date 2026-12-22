@@ -33,16 +33,18 @@ def _riserva_gpu(cartella: Path):
         blocco.unlink()
 
 
-def _studia(nomi: str) -> int:
+def _studia(nomi: str, sessione: str | None = None) -> int:
     from morloquio import dati
 
+    if sessione is not None and not sessione.replace("-", "").isalnum():
+        raise ValueError("Per la sessione usa lettere, cifre e trattini.")
     richiesti = nomi.split(",")
     rete = "unet-terreno" in richiesti
     with _riserva_gpu(dati.RADICE / "runs") if rete else nullcontext():
-        return _valuta(richiesti)
+        return _valuta(richiesti, sessione)
 
 
-def _valuta(richiesti: list[str]) -> int:
+def _valuta(richiesti: list[str], sessione: str | None) -> int:
     from morloquio import dati, esempi, studio, zona
     from morloquio.allievi.semplice import Semplice
     from morloquio.quaderno import Quaderno
@@ -67,8 +69,10 @@ def _valuta(richiesti: list[str]) -> int:
     modi = quaderno.completi()
     riquadri = [zona.riquadro(i) for i in modi]
     studio.controlla(riquadri)
-    uscita = dati.RADICE / "runs" / datetime.now().strftime("%Y-%m-%d-%H%M")
-    if uscita.exists():
+    uscita = dati.RADICE / "runs" / (sessione or datetime.now().strftime("%Y-%m-%d-%H%M"))
+    if sessione and (uscita.is_symlink() or (uscita / "pagella.json").exists()):
+        raise ValueError("Sessione non disponibile o già conclusa. Scegli un altro nome.")
+    if not sessione and uscita.exists():
         raise ValueError("Esiste già una pagella in questo minuto. Riprova fra un minuto.")
     tratti = quaderno.tratti()
     dtm, dsm = dati.PRONTI / "dtm.tif", dati.PRONTI / "dsm.tif"
@@ -79,6 +83,7 @@ def _valuta(richiesti: list[str]) -> int:
         lezioni,
         modi,
         uscita,
+        riprendi=sessione is not None,
         origine=origine,
         ripassi=quaderno.ripassi(),
         suggeriti=quaderno.ripassi_con_proposte(),
@@ -105,6 +110,9 @@ def main(argomenti: list[str] | None = None) -> int:
     proponi.add_argument("file", type=Path, help="JSON con riquadri, tipi e punti in metri")
     studia = comandi.add_parser("studia", help="valuta i candidati su blocchi mai studiati")
     studia.add_argument("--candidati", default="semplice", help="nomi separati da virgole")
+    studia.add_argument(
+        "--sessione", help="salva o riprende le divisioni in runs/NOME", metavar="NOME"
+    )
     scelta = parser.parse_args(argomenti)
 
     if scelta.comando == "lezioni":
@@ -121,7 +129,7 @@ def main(argomenti: list[str] | None = None) -> int:
 
     if scelta.comando == "studia":
         try:
-            return _studia(scelta.candidati)
+            return _studia(scelta.candidati, scelta.sessione)
         except (ValueError, OSError) as errore:
             print(errore, file=sys.stderr)
             return 1

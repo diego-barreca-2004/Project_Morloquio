@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import perf_counter
 
 import numpy as np
@@ -17,6 +18,7 @@ from morloquio.allievi import Allievo
 from morloquio.esempi import CONTORNO, Esempio
 from morloquio.pagella import (
     NATURALI,
+    Voto,
     campioni,
     intervalli,
     punti_di,
@@ -187,13 +189,47 @@ def _errori(e, trovate, ambienti, inganni):
                     inganni[nome] += int(np.count_nonzero(vicini(sbagliati, inganno, 5)))
 
 
-def _valuta(crea, esempi, modi, divisioni):
-    inizio = perf_counter()
+def _firma(ordinati, versione, impronta, candidati):
+    # L'impronta pubblica identifica le lezioni, ma i mosaici possono essere cambiati.
+    h = hashlib.sha256(str((versione, impronta, SEME, list(candidati))).encode())
+    for e in ordinati:
+        h.update(str(e.griglia[:]).encode())
+        for dati in (e.terreno, e.foto, e.direzione, e.valido):
+            if dati is None:
+                h.update(b"None")
+            else:
+                h.update(str((dati.shape, dati.dtype)).encode())
+                h.update(np.ascontiguousarray(dati))
+    return h.hexdigest()
+
+
+def _salva(percorso, dati):
+    # Un'interruzione durante la scrittura non deve lasciare una divisione a metà.
+    with NamedTemporaryFile(dir=percorso.parent, mode="w", encoding="utf-8") as file:
+        json.dump(dati, file, allow_nan=False)
+        file.flush()
+        percorso.hardlink_to(file.name)
+
+
+def _valuta(crea, esempi, modi, divisioni, cartella=None, firma=None):
+    secondi = 0
     voti = {}
     dettagli = []
     inganni = dict.fromkeys(INGANNI, 0)
     ambienti = {nome: {"mancanti": 0, "falsi": 0} for nome in ("bosco", "aperto")}
-    for studio, prova in divisioni:
+    for n, (studio, prova) in enumerate(divisioni, 1):
+        if cartella:
+            percorso = cartella / f"divisione-{n}.json"
+            if percorso.exists():
+                dati = json.loads(percorso.read_text(encoding="utf-8"))
+                if dati["firma"] != firma:
+                    raise ValueError("Codice o dati cambiati. Scegli una nuova sessione.")
+                dettagli.append(dati["divisione"])
+                voti.update({i: Voto(**dati["voti"][i]) for i in prova})
+                inganni, ambienti = dati["inganni"], dati["ambienti"]
+                secondi += dati["secondi"]
+                continue
+        inizio = perf_counter()
         lezioni = _lezioni(esempi, studio, prova)
         soglia, interni, verifica, punteggi = _soglia(crea, esempi, lezioni)
         allievo = crea()
@@ -213,6 +249,21 @@ def _valuta(crea, esempi, modi, divisioni):
                 "verifica": verifica,
             }
         )
+        durata = perf_counter() - inizio
+        secondi += durata
+        if cartella:
+            _salva(
+                percorso,
+                {
+                    "firma": firma,
+                    "divisione": dettagli[-1],
+                    "voti": {i: asdict(voti[i]) for i in prova},
+                    "inganni": inganni,
+                    "ambienti": ambienti,
+                    "secondi": durata,
+                },
+            )
+            print(f"{cartella.name}, divisione {n} salvata in {durata:.1f} s.", flush=True)
     a_sorte = [v for i, v in voti.items() if modi[i] == "sorteggiato"]
     return {
         "tutti": _risultato(list(voti.values())),
@@ -220,7 +271,7 @@ def _valuta(crea, esempi, modi, divisioni):
         "pieghe": dettagli,
         "inganni": inganni,
         "ambienti": ambienti,
-        "secondi": perf_counter() - inizio,
+        "secondi": secondi,
     }, a_sorte
 
 
@@ -322,6 +373,7 @@ def studia(
     origine: tuple[int, int] | None = None,
     ripassi: dict | None = None,
     suggeriti: set[str] | None = None,
+    riprendi: bool = False,
 ) -> dict:
     ordinati = sorted(esempi, key=lambda e: e.riquadro.id)
     riquadri = [e.riquadro for e in ordinati]
@@ -331,15 +383,21 @@ def studia(
     versione = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True
     ).strip()
+    impronta = _impronta(ordinati, modi)
+    firma = _firma(ordinati, versione, impronta, candidati) if riprendi else None
+    risultati = {}
+    for nome, crea in candidati.items():
+        cartella = uscita / nome if riprendi else None
+        if cartella:
+            cartella.mkdir(parents=True, exist_ok=True)
+        risultati[nome] = _valuta(crea, per_id, modi, divisioni, cartella, firma)
     pagella = {
         "data": datetime.now().astimezone().isoformat(),
         "versione": versione,
         "seme": SEME,
-        "impronta": _impronta(ordinati, modi),
+        "impronta": impronta,
         "origine": {"da_proposta": origine[0], "tratti": origine[1]} if origine else None,
-        "candidati": _confronta(
-            {nome: _valuta(crea, per_id, modi, divisioni) for nome, crea in candidati.items()}
-        ),
+        "candidati": _confronta(risultati),
     }
     if ripassi:
         pagella["ripassi"] = _accordo(ripassi, suggeriti or set())

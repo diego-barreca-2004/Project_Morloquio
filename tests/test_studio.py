@@ -223,7 +223,8 @@ def test_troppo_poche_lezioni(tmp_path, monkeypatch, capsys, riquadri):
     assert "10 riquadri" in testo and "5 blocchi" in testo
 
 
-def test_comando_con_quaderno_finto(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sessione", [None, "prova-1"])
+def test_comando_con_quaderno_finto(tmp_path, monkeypatch, sessione):
     from morloquio import esempi
 
     monkeypatch.setattr(dati, "RADICE", tmp_path)
@@ -231,8 +232,14 @@ def test_comando_con_quaderno_finto(tmp_path, monkeypatch):
     q = Quaderno(tmp_path / "privato" / "quaderno.sqlite3")
     for r in RIQUADRI[:10]:
         q.completa(r.id, True, "sorteggiato")
-    assert main(["studia", "--candidati", "semplice"]) == 0
-    (file,) = (tmp_path / "runs").glob("????-??-??-????/pagella.json")
+    comando = ["studia", "--candidati", "semplice"]
+    if sessione:
+        comando.extend(["--sessione", sessione])
+    assert main(comando) == 0
+    (file,) = (tmp_path / "runs").glob(f"{sessione or '????-??-??-????'}/pagella.json")
+    if sessione:
+        assert len(list(file.parent.glob("semplice/divisione-*.json"))) == 5
+        assert main(comando) == 1
     risultato = json.loads(file.read_text())["candidati"]["semplice"]
     assert risultato["sorteggiati"]["f1"] > 0.8
 
@@ -281,3 +288,37 @@ def test_una_seconda_scrittura_non_sovrascrive_la_pagella(lezioni, tmp_path):
     with pytest.raises(FileExistsError):
         esegui(lezioni, cartella)
     assert file.read_text() == "studio simultaneo"
+
+
+def test_riprende_solo_le_divisioni_concluse_con_gli_stessi_dati(lezioni, tmp_path):
+    avvii = []
+
+    class Interrotto(Lettore):
+        def impara(self, esempi, seme):
+            avvii.append([e.riquadro.id for e in esempi])
+            if len(avvii) == 4:
+                raise KeyboardInterrupt
+            super().impara(esempi, seme)
+
+    modi = {e.riquadro.id: "sorteggiato" for e in lezioni}
+    cartella = tmp_path / "turno"
+    candidati = {"semplice": Interrotto, "altro": Lettore}
+    with pytest.raises(KeyboardInterrupt):
+        studia(candidati, lezioni, modi, cartella, riprendi=True)
+    assert not (cartella / "pagella.json").exists()
+    altre = [replace(e, terreno=e.terreno + 1) for e in lezioni]
+    with pytest.raises(ValueError, match="dati"):
+        studia(candidati, altre, modi, cartella, riprendi=True)
+    ripresa = studia(candidati, lezioni, modi, cartella, riprendi=True)
+    assert len(avvii) == 12 and avvii[4:6] == avvii[2:4]
+    intera = studia(candidati, lezioni, modi, tmp_path / "intera")
+    for p in (intera, ripresa):
+        for risultato in p["candidati"].values():
+            risultato.pop("secondi")
+    assert ripresa["candidati"] == intera["candidati"]
+
+
+def test_sessione_solo_sotto_runs(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dati, "RADICE", tmp_path)
+    assert main(["studia", "--sessione", "../privato"]) == 1
+    assert "sessione" in capsys.readouterr().err
