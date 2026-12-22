@@ -1,6 +1,6 @@
-# Handoff, 22 dicembre 2026
+# Handoff, 23 dicembre 2026
 
-**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5. Per il confronto con la rete si usa solo il LiDAR perché mancano le foto originali.
+**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5 e il confronto LiDAR del Task 7 con un seme. Il prossimo passo è ripeterlo con tre semi e misurare la curva di apprendimento. Mancano ancora le foto originali.
 
 **Per chi insegna.** Dal 23 dicembre alle 11:03, ora italiana, tutti i riquadri avranno almeno 24 ore. Ricaricare la pagina abituale, premere «Ripassa un riquadro», ridisegnare da zero e premere «Finisci il ripasso». Ripetere fino a completare due riquadri scelti e due a sorte. La pagina e `/stato` nascondono i disegni precedenti, le proposte e le tracce. Il secondo giro resta fuori dallo studio e dall'esportazione. La pagella riporta a parte l'accordo con i primi disegni suggeriti.
 
@@ -14,6 +14,15 @@ Su 25 riquadri a sorte, in percentuale. Tra parentesi gli intervalli al 95% otte
 |---|---:|---:|---:|
 | Semplice, soglie fino a 0,9 | 53,8 (43,8 a 66,0) | 9,1 (6,9 a 11,9) | 15,6 (12,0 a 19,7) |
 | Semplice, soglie fino a 0,9999 | 47,1 (32,5 a 63,2) | 9,8 (7,1 a 13,3) | 16,3 (12,1 a 21,0) |
+| U-Net, solo terreno | 37,2 (25,4 a 50,1) | 34,2 (23,9 a 42,8) | 35,6 (25,2 a 44,8) |
+
+**Confronto LiDAR, seme 0.** Sulle stesse divisioni la rete guadagna 19,3 punti di F1 rispetto al semplice con soglie fino a 0,9999. L'intervallo al 95% va da +8,8 a +27,9 punti, ricampionando gli stessi riquadri per entrambi. Non comprende la variabilità tra semi. Il metodo semplice ripete la pagella delle 16:54.
+
+La rete propone molto meno e perde anche vie disegnate. Sui sorteggiati ritrova 3.305 m su 8.892, contro 4.188 del semplice. Dei 9.855 m proposti dalla rete, 3.370 sono vicini ai disegni. Su tutti i riquadri restano 7.151 m falsi in aperto e 590 nel bosco. Sono conteggi di questi disegni.
+
+**Soglie della rete.** Nelle prime tre verifiche interne ha vinto il minimo della griglia, 0,1. Ho ripetuto solo quelle verifiche aggiungendo 0,075, 0,05, 0,025 e 0,01. Tutte le soglie aggiunte peggiorano l'F1 in ciascuna delle tre divisioni. La griglia resta invariata. Per rifare questa verifica locale nel turno della scheda usare `uv run --no-sync python runs/notte-lidar-0/soglie.py`.
+
+**Come ripetere il confronto.** Alla versione `d3ff6c6`, dopo `uv run morloquio ritira`, eseguire nel turno della scheda `timeout -s INT -k 30s 19m uv run --no-sync morloquio studia --candidati semplice,unet-terreno --sessione replica-lidar-0`. Se interrotto, ripetere il comando identico. Riparte dalla prima divisione incompleta. Per una nuova esecuzione cambiare nome. Per leggere l'originale usare `cat runs/notte-lidar-0/pagella.md`. Ogni cartella del candidato conserva anche i voti per riquadro.
 
 **Soglie.** Stesso seme, stesse lezioni e stesse cinque divisioni, anche interne. Prima il massimo di 0,9 vinceva sempre. Ampliando la griglia, l'F1 nella verifica interna sale in tutte le divisioni. Vince 0,95 nella prima e 0,99 nelle altre quattro. Sui riquadri a sorte i metri proposti scendono da 63.236 a 51.197, quelli ritrovati da 4.785 a 4.188 su 8.892. Su tutti e 30 i riquadri i falsi restano soprattutto in aperto, da 65.330 a 53.100 m, contro 7.325 e 4.589 m nel bosco. Sono conteggi di questi disegni.
 
