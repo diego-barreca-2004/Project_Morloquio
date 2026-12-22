@@ -11,7 +11,10 @@ dependencies = [
     "pillow>=11",
     "pyproj>=3.7",
     "rasterio>=1.4",
+    "scikit-image>=0.25",
+    "scikit-learn>=1.6",
     "scipy>=1.15",
+    "threadpoolctl>=3",
 ]
 
 [project.scripts]

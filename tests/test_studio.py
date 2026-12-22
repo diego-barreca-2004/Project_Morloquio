@@ -1,0 +1,214 @@
+import json
+from dataclasses import replace
+from itertools import chain
+
+import numpy as np
+import pytest
+from rasterio.transform import from_origin
+
+from morloquio import dati, zona
+from morloquio.__main__ import main
+from morloquio.allievi.semplice import Semplice
+from morloquio.esempi import Esempio
+from morloquio.pagella import vota
+from morloquio.quaderno import Quaderno
+from morloquio.studio import pieghe, studia
+from morloquio.vie import linee
+
+RIQUADRI = [
+    zona.riquadro(b + "-" + n) for b in ("B5", "C2", "C3", "C4", "D4", "D5") for n in ("28", "29")
+]
+
+
+def test_nessun_blocco_di_prova_nello_studio():
+    for studio, prova in pieghe(RIQUADRI):
+        assert {i[:2] for i in studio}.isdisjoint(i[:2] for i in prova)
+        assert studio and prova
+
+
+def test_nessun_riquadro_di_studio_tocca_la_prova():
+    r = [zona.riquadro(i) for i in ["C4-48", "D4-41", "D4-42", "D4-49"]]
+    (studio,) = [s for s, p in pieghe(r, 2) if "C4-48" in p]
+    assert studio == ["D4-42"]
+
+
+def test_ogni_riquadro_viene_provato_una_volta():
+    divisioni = pieghe(RIQUADRI)
+    assert len(divisioni) == 5
+    assert sorted(chain.from_iterable(p for _, p in divisioni)) == sorted(r.id for r in RIQUADRI)
+
+
+def versante(r):
+    griglia = from_origin(r.ovest, r.nord, 0.5, 0.5)
+    terreno = np.zeros((5, 100, 160), np.float32)
+    terreno[0] = 20 / 45
+    terreno[1, 18:24, 10:150] = 0.6
+    terreno[4, :40] = 0.25
+    bersaglio = (terreno[1] > 0).astype("uint8")
+    via = np.array([[r.ovest + 5, r.nord - 10.5], [r.ovest + 75, r.nord - 10.5]])
+    return Esempio(
+        r,
+        griglia,
+        terreno,
+        None,
+        bersaglio,
+        np.ones_like(terreno[0]),
+        (("sentiero", via), ("fosso", via - [0, 25])),
+    )
+
+
+@pytest.fixture
+def lezioni():
+    return [versante(r) for r in RIQUADRI]
+
+
+def test_semplice_trova_un_solco_finto(lezioni):
+    esempi = lezioni[::2]
+    allievo = Semplice()
+    allievo.impara(esempi[:-1], 12)
+    e = esempi[-1]
+    p = allievo.guarda(e)
+    assert p.shape == (3, 100, 160) and np.allclose(p.sum(0), 1)
+    assert vota(e.disegni, linee(p, e.griglia, 0.5), e.riquadro).f1 > 0.8
+
+
+def test_una_sola_classe_e_pixel_esclusi(lezioni):
+    e = lezioni[0]
+    e.peso[e.bersaglio == 1] = 0
+    allievo = Semplice()
+    allievo.impara([e], 0)
+    assert (allievo.guarda(e)[0] == 1).all()
+
+
+class Lettore:
+    nome = "lettore"
+
+    def impara(self, esempi, seme):
+        self.blocchi = {e.riquadro.blocco for e in esempi}
+        assert self.blocchi
+
+    def guarda(self, e):
+        assert e.riquadro.blocco not in self.blocchi
+        via = e.terreno[1].copy()
+        via[68:74, 10:150] = 0.85
+        return np.stack([1 - via, via, np.zeros_like(via)])
+
+
+def esegui(lezioni, cartella):
+    modi = {e.riquadro.id: ("scelto" if i % 2 else "sorteggiato") for i, e in enumerate(lezioni)}
+    return studia({"lettore": Lettore}, lezioni, modi, cartella)
+
+
+def test_stesso_seme_stessa_pagella(lezioni, tmp_path):
+    pagelle = []
+    for nome in ("prima", "seconda"):
+        cartella = tmp_path / nome
+        p = esegui(lezioni, cartella)
+        assert json.loads((cartella / "pagella.json").read_text()) == p
+        assert "sorteggiati" in (cartella / "pagella.md").read_text().lower()
+        assert len(p["versione"]) == 40 and p["seme"] == 0
+        p.pop("data")
+        risultato = p["candidati"]["lettore"]
+        assert risultato.pop("secondi") >= 0
+        assert risultato["tutti"]["riquadri"] == 12
+        assert risultato["sorteggiati"]["riquadri"] == 6
+        assert risultato["tutti"]["f1"] == pytest.approx(2 / 3, abs=0.04)
+        assert risultato["inganni"]["fosso"] > 700
+        assert risultato["ambienti"]["aperto"]["falsi"] > 700
+        assert risultato["ambienti"]["bosco"]["falsi"] == 0
+        for nome in ("completezza", "correttezza", "f1"):
+            assert len(risultato["tutti"]["intervalli"][nome]) == 2
+        pagelle.append(p)
+    assert pagelle[0] == pagelle[1]
+
+
+def test_la_pagella_cambia_impronta_se_cambiano_le_lezioni(lezioni, tmp_path):
+    prima = esegui(lezioni, tmp_path / "prima")
+    lezioni[0] = replace(lezioni[0], disegni=lezioni[0].disegni[:1])
+    seconda = esegui(lezioni, tmp_path / "seconda")
+    terza = esegui(lezioni[:-1], tmp_path / "terza")
+    assert len({p["impronta"] for p in (prima, seconda, terza)}) == 3
+
+
+def test_soglia_scelta_senza_la_prova(lezioni, tmp_path):
+    prima = esegui(lezioni, tmp_path / "prima")["candidati"]["lettore"]
+    esterna = prima["pieghe"][0]
+    for e in lezioni:
+        if e.riquadro.id in esterna["prova"]:
+            e.disegni = ()
+    dopo = esegui(lezioni, tmp_path / "dopo")["candidati"]["lettore"]
+    assert dopo["pieghe"][0]["soglia"] == esterna["soglia"] <= 0.6
+    assert prima["tutti"]["f1"] > dopo["tutti"]["f1"]
+
+
+@pytest.mark.parametrize(
+    "riquadri", [RIQUADRI[:9], [r for r in zona.lezioni() if r.blocco == "C4"][:10]]
+)
+def test_troppo_poche_lezioni(tmp_path, monkeypatch, capsys, riquadri):
+    monkeypatch.setattr(dati, "RADICE", tmp_path)
+    q = Quaderno(tmp_path / "privato" / "quaderno.sqlite3")
+    for r in riquadri:
+        q.completa(r.id, True, "scelto")
+    assert main(["studia"]) == 1
+    testo = capsys.readouterr().err
+    assert "10 riquadri" in testo and "5 blocchi" in testo
+
+
+def test_comando_con_quaderno_finto(tmp_path, monkeypatch):
+    from morloquio import esempi
+
+    monkeypatch.setattr(dati, "RADICE", tmp_path)
+    monkeypatch.setattr(esempi, "prepara", lambda r, *args: versante(r))
+    q = Quaderno(tmp_path / "privato" / "quaderno.sqlite3")
+    for r in RIQUADRI[:10]:
+        q.completa(r.id, True, "sorteggiato")
+    assert main(["studia", "--candidati", "semplice"]) == 0
+    (file,) = (tmp_path / "runs").glob("????-??-??-????/pagella.json")
+    risultato = json.loads(file.read_text())["candidati"]["semplice"]
+    assert risultato["sorteggiati"]["f1"] > 0.8
+
+
+def test_nessuna_lezione_dal_contorno_di_un_blocco_escluso(lezioni, tmp_path):
+    r = zona.riquadro("C4-48")
+    bordo = versante(r)
+    bordo.griglia = from_origin(r.est - 70, r.nord, 0.5, 0.5)
+    bordo.disegni = tuple((tipo, xy + np.array([180, 0])) for tipo, xy in bordo.disegni)
+    bordo.bersaglio[:, 140:] = 2
+    bordo.terreno[4, :, 140:] = 1
+    lezioni.extend([bordo, versante(zona.riquadro("D4-25"))])
+    modi = {e.riquadro.id: "scelto" for e in lezioni}
+    osservati = []
+
+    class Controllo(Lettore):
+        def impara(self, esempi, seme):
+            super().impara(esempi, seme)
+            for e in esempi:
+                if e.riquadro == r and "D4" not in self.blocchi:
+                    osservati.append(e)
+
+    studia({"controllo": Controllo}, lezioni, modi, tmp_path / "studio")
+    assert len(osservati) >= 2
+    for e in osservati:
+        assert not e.peso[:, 140:].any()
+        assert not e.bersaglio[:, 140:].any()
+        assert not e.terreno[:, :, 140:].any()
+        assert e.peso[:, 0].all()
+    assert bordo.peso[:, 140:].all()
+
+
+def test_mancanti_coerenti_con_le_proposte_escluse(lezioni, tmp_path):
+    for e in lezioni:
+        via = e.disegni[0][1]
+        e.disegni = (("sentiero", via + np.array([0, 4])), ("asfalto", via - [0, 3]))
+    risultato = esegui(lezioni, tmp_path / "voti")["candidati"]["lettore"]
+    assert risultato["ambienti"]["bosco"]["mancanti"] == 12 * 70
+
+
+def test_una_seconda_scrittura_non_sovrascrive_la_pagella(lezioni, tmp_path):
+    cartella = tmp_path / "stesso-minuto"
+    cartella.mkdir()
+    file = cartella / "pagella.json"
+    file.write_text("studio simultaneo")
+    with pytest.raises(FileExistsError):
+        esegui(lezioni, cartella)
+    assert file.read_text() == "studio simultaneo"
