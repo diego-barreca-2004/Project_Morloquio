@@ -39,6 +39,16 @@ Ortofoto AGEA 2024, 20 cm, CC BY 4.0 secondo le [note legali](https://geoportale
 
 `privato/quaderno.sqlite3`, con 20 copie automatiche in `privato/copie/`. Non va su GitHub. La pagina le esporta in GeoJSON. Le tracce GPS caricate restano nel quaderno e non vengono esportate, perché raccontano dove è stata una persona.
 
+Chi disegna sul sito scrive in un archivio privato su Vercel: ogni salvataggio è una versione nuova e restano le ultime 100. `uv run morloquio ritira` unisce quelle lezioni a questo quaderno. Un tratto tolto da una parte resta tolto, e le tracce GPS restano dove sono state caricate.
+
+Le linee preparate da un agente stanno in una tabella a parte, `proposte`, e diventano tratti solo con la conferma di chi insegna. `uv run morloquio proponi` le manda sul sito da un file come questo, con i metri contati dall'angolo a sud ovest del riquadro:
+
+```json
+{"C4-37": [["sterrata", [[10, 20], [60, 25], [110, 20]]], ["fosso", [[10, 80], [110, 80]]]]}
+```
+
+Rimandare un riquadro sostituisce le linee ancora da controllare e non tocca quelle già decise.
+
 ## Prima misura: la cavità
 
 Fatta il 22 dicembre 2026, per controllare l'idea di partenza prima di scrivere il piano. Il profilo del terreno lungo vie note è confrontato con quello di linee identiche spostate di 20-30 m. Il numero dice quante volte su 100 la via vera ha il segno più forte. A caso sarebbe 50. Fra parentesi l'intervallo al 95%.

@@ -1,4 +1,4 @@
-"""Disegna le lezioni, prepara il LiDAR e valuta i candidati su blocchi mai studiati."""
+"""Lezioni sul computer e sul sito, mosaici LiDAR e voto dei candidati su blocchi mai studiati."""
 
 import argparse
 import sys
@@ -43,6 +43,12 @@ def main(argomenti: list[str] | None = None) -> int:
         "prepara", help="unisce i fogli LiDAR del ministero in due mosaici"
     )
     prepara.add_argument("fogli", type=Path, help="cartella con dtm_1x1 e dsm_first_1x1")
+    comandi.add_parser("sito", help="prepara in data/sito la pagina da pubblicare online")
+    comandi.add_parser("ritira", help="porta su questo computer le lezioni disegnate sul sito")
+    proponi = comandi.add_parser(
+        "proponi", help="manda sul sito linee già disegnate, da confermare una volta controllate"
+    )
+    proponi.add_argument("file", type=Path, help="JSON con riquadri, tipi e punti in metri")
     studia = comandi.add_parser("studia", help="valuta i candidati su blocchi mai studiati")
     studia.add_argument("--candidati", default="semplice", help="nomi separati da virgole")
     scelta = parser.parse_args(argomenti)
@@ -51,6 +57,13 @@ def main(argomenti: list[str] | None = None) -> int:
         from morloquio.lezioni import apri
 
         return apri(scelta.porta, not scelta.senza_browser)
+
+    if scelta.comando in ("sito", "ritira", "proponi"):
+        from morloquio import sito
+
+        if scelta.comando == "proponi":
+            return sito.proponi(scelta.file)
+        return sito.ritira() if scelta.comando == "ritira" else sito.costruisci()
 
     if scelta.comando == "studia":
         try:

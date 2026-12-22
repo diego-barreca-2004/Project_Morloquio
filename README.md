@@ -1,12 +1,12 @@
 # Morloquio
 
-Una rete neurale che impara che cos'è un sentiero visto dall'alto da una persona che glielo disegna, nella foto aerea e nel rilievo LiDAR. L'obiettivo è trovare più chilometri **percorribili a piedi** di OpenStreetMap, Google Maps, Strava, Wikiloc e Komoot, e dimostrarlo controllando sul posto.
+Una rete neurale che impara che cos'è un sentiero visto dall'alto da una persona che glielo spiega, nella foto aerea e nel rilievo LiDAR. L'obiettivo è trovare più chilometri **percorribili a piedi** di OpenStreetMap, Google Maps, Strava, Wikiloc e Komoot, e dimostrarlo controllando sul posto.
 
 **A che punto siamo:** fase 1 di 6. Il tavolo per disegnare le lezioni funziona. Nessuna rete è ancora stata addestrata e nessun risultato è stato misurato.
 
 ## Come lavora
 
-1. Una persona disegna tutte le vie di un riquadro di 250 metri, e anche ciò che inganna: fossi, muretti, terrazze.
+1. Una persona disegna tutte le vie di un riquadro di 250 metri, e anche ciò che inganna: fossi, muretti, terrazze. Se un agente ha già preparato le linee, la persona le corregge e le conferma.
 2. La rete impara da quei riquadri e prova su altri che non ha mai visto.
 3. La rete propone i posti in cui è più incerta, la persona corregge, la rete ristudia.
 4. A lavoro finito la mappa si congela. Solo allora si aprono le mappe rivali e si va a controllare un campione di tratti estratto a sorte, in una zona rimasta sigillata dal primo giorno.
@@ -22,6 +22,8 @@ uv run morloquio lezioni
 ```
 
 Si apre una pagina sul tuo computer. Le lezioni restano in `privato/`, fuori da questa repo.
+
+Per disegnare anche dal telefono la stessa pagina si pubblica su Vercel: `uv run morloquio sito` prepara la cartella e stampa il comando. Servono un archivio Blob privato e una chiave in `CHIAVE_LEZIONI`. Il link personale è `https://il-tuo-sito/#chiave=...` e va scritto in `privato/sito.txt`. `uv run morloquio ritira` riporta le lezioni sul computer.
 
 ## Dove leggere il resto
 

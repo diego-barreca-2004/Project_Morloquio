@@ -9,6 +9,7 @@ license-files = ["LICENSE"]
 dependencies = [
     "numpy>=2.2",
     "pillow>=11",
+    "pyproj>=3.7",
     "rasterio>=1.4",
     "scikit-image>=0.25",
     "scikit-learn>=1.6",

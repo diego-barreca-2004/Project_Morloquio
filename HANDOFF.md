@@ -1,10 +1,10 @@
 # Handoff, 22 dicembre 2026
 
-**Stato.** La raccolta delle lezioni resta in fase 1. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task 1, 3, 4 e 5. Il candidato `semplice` usa solo il LiDAR. Finora lo studio è stato provato su dati finti. Non c'è ancora un voto su sentieri reali.
+**Stato.** Fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, e trenta riquadri già disegnati da un agente aspettano la conferma: venticinque a sorte e cinque scelti perché si vedono sentieri e piste. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task 1, 3, 4 e 5. Il candidato `semplice` usa solo il LiDAR. Finora lo studio è stato provato su dati finti: non c'è ancora nessuna lezione confermata e nessun voto su sentieri reali.
 
 **Prossimo passo dell'agente.** Task 2, il ripasso alla cieca. Si può sviluppare con un quaderno finto mentre arrivano le lezioni.
 
-**Per chi insegna.** `uv run morloquio lezioni`. L'obiettivo della [fase 1](PIANO.md) resta di 20 riquadri, metà a sorte.
+**Per chi insegna.** Aprire il link personale in `privato/sito.txt` e confermare i riquadri proposti, nell'ordine in cui il sito li mostra. I primi dieci sono a sorte e stanno in otto blocchi diversi: una volta confermati bastano per la prima pagella vera. I cinque dopo (E4-45, E4-46, D3-58, C2-62, D4-9) li ha scelti l'agente, non chi insegna: si possono scartare. Seguono altri quindici a sorte, che si confermano quando si vuole. Restano da disegnare cinque riquadri in posti che chi insegna conosce. Poi `uv run morloquio ritira` e `uv run morloquio studia --candidati semplice`. L'obiettivo della [fase 1](PIANO.md) resta di 20 riquadri, metà a sorte.
 
 ## Come provare il primo allievo
 
@@ -15,6 +15,8 @@
 ## Che cosa funziona, provato
 
 - **Pagina delle lezioni.** Disegno con mouse e tastiera, scheda, riquadri scelti e a sorte, tracce GPX, bozza ritrovata dopo una chiusura, esportazione, zona d'esame chiusa, telefono, ingrandimento al 200%.
+- **Sito delle lezioni.** La stessa pagina online, provata dal vivo: ingresso con il link personale, sei salvataggi insieme senza perdite, risposta persa e ripetuta senza doppioni, disegno con le dita, ritiro sul computer.
+- **Proposte da confermare.** Un tocco conferma il riquadro e porta al successivo. Ogni linea si può correggere o togliere, le vie che mancano si disegnano. Finché non sono confermate non contano. Come si preparano: [AGENTS.md](AGENTS.md).
 - **Dati.** Mosaici LiDAR a 1 m per 1.168 riquadri. Foto 2024 mostrata a pezzi e tenuta in cache.
 - **Muro.** Il programma scarica solo dalle fonti della rete e apre i rivali solo a mappa congelata.
 - **Esame.** Sorteggio, stima e verdetto, con intervalli controllati da 500 esami simulati a ogni giro di prove.
@@ -31,7 +33,8 @@
 | La zona d'esame ha una fascia di 250 m intorno | La rete guarda anche accanto al punto che giudica |
 | 100 tratti sul posto, estratti a sorte dove le mappe non sono d'accordo | Con riquadri a sorte ne servirebbero molti di più, e due su tre sarebbero vuoti |
 | Nel dubbio il punto va al rivale | Così una vittoria regge anche davanti a chi non ci crede |
-| Il modello linguistico locale racconta gli errori, non decide | Le decisioni devono essere ripetibili |
+| Un agente disegna, chi insegna conferma | Disegnare dal telefono è scomodo. Ogni linea ricorda se è nata da una proposta, così si misura quanto influenza |
+| Il modello linguistico locale fa lavori ripetuti, non decide | Decidono chi insegna, Claude e i modelli di OpenAI, e i voti li danno regole fisse |
 
 ## Che cosa manca
 
@@ -46,6 +49,7 @@
 - Il sito del ministero blocca i browser automatici. Un client HTTP semplice funziona.
 - Una cavità netta con due sponde è quasi sempre acqua. Va usata quella rispetto al pendio.
 - Il primo sorteggio dell'esame aveva preso un blocco a 420 m dal borgo. Ora vale la distanza minima di 1 km. Il sorteggio non si rifà.
+- Su Vercel rasterio non parte, perché manca `libexpat`. Le conversioni di `zona` usano pyproj, con gli stessi risultati.
 - La pagina vieta `eval`: nelle prove con Playwright si usa `expect`, non `wait_for_function`.
 - `tests/test_pagina.py` si salta da sola se manca il browser: `uv run playwright install chromium`.
 

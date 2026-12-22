@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "regions": ["fra1"],
+  "functions": {
+    "api/index.py": { "maxDuration": 30, "excludeFiles": "public/**" }
+  },
+  "rewrites": [
+    {
+      "source": "/(stato|entra|lezioni\\.geojson|quaderno\\.gz|tratto|tratto/ritira|riquadro|proposte|proposte/conferma|traccia|traccia/togli)",
+      "destination": "/api/index"
+    },
+    { "source": "/zona", "destination": "/zona.json" },
+    { "source": "/rilievo/(.*)", "destination": "/vuota.webp" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; img-src 'self' data: https://geoportale.agea.gov.it; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Robots-Tag", "value": "noindex" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    }
+  ]
+}

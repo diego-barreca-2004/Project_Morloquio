@@ -11,9 +11,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
 
-from rasterio.warp import transform
+from pyproj import Transformer
 
 CRS = 32633
+_metri = Transformer.from_crs(4326, CRS, always_xy=True)
 ORIGINE = (554_000, 4_208_000)
 COLONNE = "ABCDEF"
 RIGHE = 6
@@ -148,11 +149,11 @@ def riquadro_in(est: float, nord: float) -> Riquadro | None:
 
 def in_gradi(punti: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
     """Da metri UTM a longitudine e latitudine."""
-    lon, lat = transform(CRS, 4326, *zip(*punti, strict=True))
+    lon, lat = _metri.transform(*zip(*punti, strict=True), direction="INVERSE")
     return list(zip(lon, lat, strict=True))
 
 
 def in_metri(punti: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
     """Da longitudine e latitudine a metri UTM."""
-    est, nord = transform(4326, CRS, *zip(*punti, strict=True))
+    est, nord = _metri.transform(*zip(*punti, strict=True))
     return list(zip(est, nord, strict=True))

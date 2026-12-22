@@ -74,6 +74,21 @@ def test_il_sorteggio_lo_decide_il_programma(tavolo):
     assert dopo["prossimo"] is None
 
 
+def test_ripetere_e_finito_non_cambia_come_e_stato_scelto(tavolo):
+    """Se la risposta si perde per strada chi disegna ripreme: il riquadro resta sorteggiato."""
+    for _ in range(2):
+        _, dopo = chiama(tavolo, "/riquadro", {"id": "C4-43", "completo": True})
+    assert dopo["completi"] == {"C4-43": "sorteggiato"}
+
+
+def test_la_zona_dice_dove_sono_le_viste(tavolo):
+    z = chiama(tavolo, "/zona")[1]
+    assert z["viste"] == {"foto": "/foto/{z}/{x}/{y}", "rilievo": "/rilievo/{z}/{x}/{y}"}
+    (sud, ovest), (nord, est) = z["limiti"]
+    angoli = [p for r in z["riquadri"] for p in r["bordo"]]
+    assert all(sud <= lat <= nord and ovest <= lon <= est for lat, lon in angoli)
+
+
 def test_traccia_gpx_solo_propria(tavolo):
     gpx = (
         '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
@@ -98,6 +113,7 @@ def test_traccia_gpx_solo_propria(tavolo):
         ("/tratto", tratto(tipo=["sentiero"]), 400),
         ("/riquadro", {}, 400),
         ("/riquadro", {"id": 7, "completo": True}, 400),
+        ("/riquadro", {"id": ["C4-43"], "completo": True}, 400),
         ("/riquadro", {"id": "C5-1", "completo": True}, 400),
         ("/traccia", {"nome": "a", "contenuto": "ciao", "mia": True}, 400),
         ("/traccia/togli", {"id": [1]}, 400),
@@ -132,3 +148,26 @@ def test_foto_fuori_zona_e_geoportale_fermo(tavolo, monkeypatch):
 
     monkeypatch.setattr(tessere, "foto", fermo)
     assert chiama(tavolo, "/foto/17/71244/50523")[0] == 502
+
+
+def test_confermare_le_proposte_chiude_il_riquadro(tavolo):
+    linee = [{c: tratto()[c] for c in ("tipo", "punti")}]
+    stato, dopo = chiama(tavolo, "/proposte", {"riquadro": "C4-43", "linee": linee})
+    ((p,),) = (dopo["proposte"],)
+    assert stato == 200 and (p["riquadro"], p["tipo"], dopo["completi"]) == (
+        "C4-43",
+        "sterrata",
+        {},
+    )
+    chi = {"riquadro": "C4-43", "tipi": {p["id"]: "sentiero"}}
+    for _ in range(2):
+        stato, dopo = chiama(tavolo, "/proposte/conferma", chi)
+        assert stato == 200 and dopo["proposte"] == []
+        assert dopo["completi"] == {"C4-43": "sorteggiato"}
+        assert [t["tipo"] for t in dopo["tratti"]] == ["sentiero"]
+
+
+def test_una_conferma_sbagliata_non_chiude_il_riquadro(tavolo):
+    for chi in ({"riquadro": "C4-43", "tipi": {}}, {"riquadro": "C4-43"}, {}):
+        assert chiama(tavolo, "/proposte/conferma", chi)[0] == 400
+    assert chiama(tavolo, "/stato")[1]["completi"] == {}

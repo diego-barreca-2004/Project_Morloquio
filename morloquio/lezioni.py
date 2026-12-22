@@ -1,17 +1,17 @@
 """Il tavolo delle lezioni: pagina locale in cui si insegna alla rete che cos'è un sentiero."""
 
 import hashlib
-import json
 import os
 import platform
 import subprocess
 import webbrowser
 from functools import lru_cache
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from morloquio import dati, gpx, tessere, zona
-from morloquio.quaderno import Quaderno, Rifiuto, esigi
+from morloquio import dati, tessere, zona
+from morloquio.quaderno import Quaderno
+from morloquio.sportello import Sportello, stato
 
 PAGINE = Path(__file__).resolve().parent.parent / "web"
 FILE = {
@@ -23,7 +23,6 @@ FILE = {
 }
 OBIETTIVO = {"scelto": 10, "sorteggiato": 10}
 SEME = "morloquio-lezione-1"
-MASSIMO = 20_000_000
 
 
 @lru_cache
@@ -41,8 +40,16 @@ def _bordo(ovest: int, sud: int, lato: int) -> list[list[float]]:
 @lru_cache
 def descrizione_zona() -> dict:
     ((lon, lat),) = zona.in_gradi([zona.BORGO])
+    latitudini, longitudini = zip(
+        *_bordo(*zona.ORIGINE, zona.BLOCCO * len(zona.COLONNE)), strict=True
+    )
     return {
         "centro": [lat, lon],
+        "limiti": [
+            [min(latitudini), min(longitudini)],
+            [max(latitudini), max(longitudini)],
+        ],
+        "viste": {"foto": "/foto/{z}/{x}/{y}", "rilievo": "/rilievo/{z}/{x}/{y}"},
         "esame": [
             {
                 "id": b,
@@ -61,71 +68,35 @@ def descrizione_zona() -> dict:
     }
 
 
-class Sportello(BaseHTTPRequestHandler):
-    """Risponde solo a questo computer: controlla Host e, per le scritture, anche Origin."""
+class SportelloLocale(Sportello):
+    """Risponde solo a questo computer."""
 
-    protocol_version = "HTTP/1.1"
+    def rifiuto(self) -> tuple[str, int] | None:
+        porta = self.server.server_port
+        if self.headers.get("Host") not in (f"127.0.0.1:{porta}", f"localhost:{porta}"):
+            return "Richiesta non ammessa.", 403
+        return None
+
+    def origine(self) -> str:
+        return f"http://{self.headers['Host']}"
 
     @property
-    def quaderno(self) -> Quaderno:
-        return self.server.quaderno
+    def ordine(self) -> tuple[str, ...]:
+        return self.server.sorteggio
 
-    def log_message(self, *_):
-        pass
+    def leggi(self, domanda):
+        return domanda(self.server.quaderno)
 
-    def rispondi(self, corpo, mime="application/json; charset=utf-8", stato=200, **testate):
-        if not isinstance(corpo, bytes):
-            corpo = json.dumps(corpo, ensure_ascii=False, allow_nan=False).encode()
-        self.send_response(stato)
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(corpo)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
-        )
-        self.send_header("Cache-Control", testate.pop("Cache_Control", "no-store"))
-        for nome, valore in testate.items():
-            self.send_header(nome.replace("_", "-"), valore)
-        self.end_headers()
-        self.wfile.write(corpo)
+    def cambia(self, azione) -> dict:
+        azione(self.server.quaderno)
+        return stato(self.server.quaderno, self.ordine)
 
-    def errore(self, messaggio: str, stato: int):
-        self.close_connection = True
-        self.rispondi({"errore": messaggio}, stato=stato, Connection="close")
-
-    def da_questo_computer(self) -> bool:
-        porta = self.server.server_port
-        return self.headers.get("Host") in (f"127.0.0.1:{porta}", f"localhost:{porta}")
-
-    def prossimo(self) -> str | None:
-        completi = self.quaderno.completi()
-        return next((i for i in self.server.sorteggio if i not in completi), None)
-
-    def stato(self) -> dict:
-        return {
-            "tratti": self.quaderno.tratti(),
-            "completi": self.quaderno.completi(),
-            "tracce": self.quaderno.tracce(),
-            "prossimo": self.prossimo(),
-        }
-
-    def do_GET(self):
-        if not self.da_questo_computer():
-            return self.errore("Richiesta non ammessa.", 403)
+    def altro(self):
         if self.path in FILE:
             nome, mime = FILE[self.path]
             return self.rispondi((PAGINE / nome).read_bytes(), mime, Cache_Control="no-cache")
         if self.path == "/zona":
             return self.rispondi(descrizione_zona())
-        if self.path == "/stato":
-            return self.rispondi(self.stato())
-        if self.path == "/lezioni.geojson":
-            return self.rispondi(
-                self.quaderno.esporta(),
-                "application/geo+json",
-                Content_Disposition='attachment; filename="lezioni.geojson"',
-            )
         pezzi = self.path.split("/")
         if len(pezzi) == 5 and pezzi[1] in ("foto", "rilievo"):
             return self.tessera(pezzi[1], pezzi[2:])
@@ -141,57 +112,12 @@ class Sportello(BaseHTTPRequestHandler):
         immagine = immagine or tessere.VUOTA
         return self.rispondi(immagine, tessere.tipo(immagine), Cache_Control="max-age=86400")
 
-    def do_POST(self):
-        if (
-            not self.da_questo_computer()
-            or self.headers.get("Origin") != f"http://{self.headers['Host']}"
-            or self.headers.get_content_type() != "application/json"
-        ):
-            return self.errore("Richiesta non ammessa.", 403)
-        lunghezza = self.headers.get("Content-Length", "")
-        if not lunghezza.isdigit() or int(lunghezza) > MASSIMO:
-            return self.errore("Il file è troppo grande: il massimo è 20 MB.", 413)
-        azione = {
-            "/tratto": self.quaderno.salva,
-            "/tratto/ritira": lambda d: self.quaderno.ritira(str(d.get("id"))),
-            "/riquadro": self.riquadro,
-            "/traccia": self.traccia,
-            "/traccia/togli": lambda d: self.quaderno.togli_traccia(d.get("id")),
-        }.get(self.path)
-        corpo = self.rfile.read(int(lunghezza))
-        if not azione:
-            return self.errore("Pagina inesistente.", 404)
-        try:
-            d = json.loads(corpo)
-            esigi(isinstance(d, dict), "Scheda non valida.")
-            azione(d)
-        except Rifiuto as motivo:
-            return self.errore(str(motivo), 400)
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
-            return self.errore("Scheda non valida.", 400)
-        return self.rispondi(self.stato())
-
-    def riquadro(self, d: dict):
-        modo = "sorteggiato" if d.get("id") == self.prossimo() else "scelto"
-        self.quaderno.completa(d.get("id"), d.get("completo"), modo)
-
-    def traccia(self, d: dict):
-        nome, contenuto = d.get("nome"), d.get("contenuto")
-        esigi(isinstance(nome, str) and isinstance(contenuto, str), "Scheda non valida.")
-        esigi(d.get("mia") is True, "Si possono caricare solo tracce registrate da te.")
-        try:
-            self.quaderno.aggiungi_traccia(*gpx.leggi(contenuto.encode(), nome))
-        except Rifiuto:
-            raise
-        except ValueError as errore:
-            raise Rifiuto(str(errore)) from errore
-
 
 class Tavolo(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, porta: int, quaderno: Quaderno, ordine: tuple[str, ...]):
-        super().__init__(("127.0.0.1", porta), Sportello)
+        super().__init__(("127.0.0.1", porta), SportelloLocale)
         self.quaderno, self.sorteggio = quaderno, ordine
 
 
