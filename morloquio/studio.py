@@ -139,6 +139,16 @@ def _risultato(voti):
     }
 
 
+def _accordo(ripassi, suggeriti):
+    voti = {"con_proposte": [], "senza_proposte": []}
+    for nome, (prima, dopo) in sorted(ripassi.items()):
+        gruppo = "con_proposte" if nome in suggeriti else "senza_proposte"
+        vere = [(tipo, np.asarray(punti)) for tipo, punti in prima]
+        nuove = [(tipo, np.asarray(punti)) for tipo, punti in dopo]
+        voti[gruppo].append(vota(vere, nuove, zona.riquadro(nome)))
+    return {gruppo: _risultato(parziali) for gruppo, parziali in voti.items()}
+
+
 def _errori(e, trovate, ambienti, inganni):
     r = e.riquadro
     esclusi = punti_di(e.disegni, ("asfalto", "incerto"), r)
@@ -224,6 +234,16 @@ def _testo(pagella):
                 "",
             ]
         )
+    if "ripassi" in pagella:
+        righe.extend(["## Accordo con il ripasso alla cieca", ""])
+        for gruppo, valori in pagella["ripassi"].items():
+            righe.extend([f"### Primo giro {gruppo.replace('_', ' ')} ({valori['riquadri']})", ""])
+            if not valori["riquadri"]:
+                righe.extend(["Nessun ripasso concluso in questo gruppo.", ""])
+                continue
+            for misura, (a, b) in valori["intervalli"].items():
+                righe.append(f"- {misura.capitalize()} {valori[misura]:.1%} (da {a:.1%} a {b:.1%})")
+            righe.append("")
     for nome, candidato in pagella["candidati"].items():
         righe.extend([f"## {nome}", "", f"Tempo impiegato {candidato['secondi']:.2f} s.", ""])
         soglie = ", ".join(str(p["soglia"]) for p in candidato["pieghe"])
@@ -264,6 +284,8 @@ def studia(
     uscita: Path,
     *,
     origine: tuple[int, int] | None = None,
+    ripassi: dict | None = None,
+    suggeriti: set[str] | None = None,
 ) -> dict:
     ordinati = sorted(esempi, key=lambda e: e.riquadro.id)
     riquadri = [e.riquadro for e in ordinati]
@@ -283,6 +305,8 @@ def studia(
             nome: _valuta(crea, per_id, modi, divisioni) for nome, crea in candidati.items()
         },
     }
+    if ripassi:
+        pagella["ripassi"] = _accordo(ripassi, suggeriti or set())
     uscita.mkdir(parents=True, exist_ok=True)
     with (uscita / "pagella.json").open("x", encoding="utf-8") as file:
         file.write(json.dumps(pagella, indent=2, allow_nan=False) + "\n")

@@ -1,18 +1,63 @@
 """Lezioni sul computer e sul sito, mosaici LiDAR e voto dei candidati su blocchi mai studiati."""
 
 import argparse
+import subprocess
 import sys
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 
 
+@contextmanager
+def _riserva_gpu(cartella: Path):
+    cartella.mkdir(parents=True, exist_ok=True)
+    blocco = cartella / "gpu.lock"
+    try:
+        blocco.touch(exist_ok=False)
+    except FileExistsError:
+        raise ValueError("Scheda grafica occupata. Attendi la fine dello studio.") from None
+    try:
+        processi = subprocess.run(
+            ["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+        )
+        if processi.returncode:
+            raise ValueError("GPU non disponibile. Controlla l'accesso a CUDA.")
+        if processi.stdout.strip():
+            raise ValueError(
+                "Scheda grafica occupata. Chiudi gli altri modelli prima dello studio."
+            )
+        yield
+    finally:
+        blocco.unlink()
+
+
 def _studia(nomi: str) -> int:
+    from morloquio import dati
+
+    richiesti = nomi.split(",")
+    rete = "unet-terreno" in richiesti
+    with _riserva_gpu(dati.RADICE / "runs") if rete else nullcontext():
+        return _valuta(richiesti)
+
+
+def _valuta(richiesti: list[str]) -> int:
     from morloquio import dati, esempi, studio, zona
     from morloquio.allievi.semplice import Semplice
     from morloquio.quaderno import Quaderno
 
     disponibili = {Semplice.nome: Semplice}
-    richiesti = nomi.split(",")
+    if "unet-terreno" in richiesti:
+        try:
+            import torch
+
+            from morloquio.allievi.unet import UNet
+        except ModuleNotFoundError:
+            raise ValueError("Installa la rete con uv sync --all-groups.") from None
+        if not torch.cuda.is_available():
+            raise ValueError("CUDA non disponibile. Controlla il driver della scheda grafica.")
+        disponibili["unet-terreno"] = lambda: UNet("terreno")
     if any(nome not in disponibili for nome in richiesti):
         raise ValueError(f"Scegli fra i candidati disponibili: {', '.join(disponibili)}.")
     percorso = dati.RADICE / "privato" / "quaderno.sqlite3"
@@ -30,7 +75,13 @@ def _studia(nomi: str) -> int:
     lezioni = [esempi.prepara(r, tratti, modi, dtm, dsm) for r in riquadri]
     origine = (sum(bool(t.get("proposta")) for t in tratti), len(tratti))
     studio.studia(
-        {nome: disponibili[nome] for nome in richiesti}, lezioni, modi, uscita, origine=origine
+        {nome: disponibili[nome] for nome in richiesti},
+        lezioni,
+        modi,
+        uscita,
+        origine=origine,
+        ripassi=quaderno.ripassi(),
+        suggeriti=quaderno.ripassi_con_proposte(),
     )
     print(f"Pagella in {uscita / 'pagella.md'} e {uscita / 'pagella.json'}.")
     return 0

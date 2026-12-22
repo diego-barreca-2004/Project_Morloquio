@@ -145,6 +145,31 @@ def test_origine_accanto_ai_voti(lezioni, tmp_path):
     assert "24 su 24" in (tmp_path / "pagella.md").read_text()
 
 
+def test_accordo_distinto_per_origine_del_primo_giro(lezioni, tmp_path):
+    a, b = lezioni[:2]
+    primo = [(tipo, punti.tolist()) for tipo, punti in a.disegni]
+    secondo = [(tipo, punti.tolist()) for tipo, punti in b.disegni]
+    ripassi = {a.riquadro.id: (primo, []), b.riquadro.id: (secondo, secondo)}
+    modi = {e.riquadro.id: "scelto" for e in lezioni}
+    p = studia(
+        {"lettore": Lettore}, lezioni, modi, tmp_path, ripassi=ripassi, suggeriti={a.riquadro.id}
+    )
+    assert p["ripassi"]["con_proposte"]["f1"] == 0
+    assert p["ripassi"]["senza_proposte"]["f1"] == 1
+    testo = (tmp_path / "pagella.md").read_text()
+    assert "Primo giro con proposte" in testo and "Primo giro senza proposte" in testo
+
+
+def test_gpu_gia_occupata(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dati, "RADICE", tmp_path)
+    blocco = tmp_path / "runs" / "gpu.lock"
+    blocco.parent.mkdir()
+    blocco.write_text("altro studio")
+    assert main(["studia", "--candidati", "unet-terreno"]) == 1
+    assert "occupata" in capsys.readouterr().err
+    assert blocco.read_text() == "altro studio"
+
+
 def test_la_pagella_cambia_impronta_se_cambiano_le_lezioni(lezioni, tmp_path):
     prima = esegui(lezioni, tmp_path / "prima")
     lezioni[0] = replace(lezioni[0], disegni=lezioni[0].disegni[:1])
