@@ -74,6 +74,21 @@ def test_il_sorteggio_lo_decide_il_programma(tavolo):
     assert dopo["prossimo"] is None
 
 
+def test_ripetere_e_finito_non_cambia_come_e_stato_scelto(tavolo):
+    """Se la risposta si perde per strada chi disegna ripreme: il riquadro resta sorteggiato."""
+    for _ in range(2):
+        _, dopo = chiama(tavolo, "/riquadro", {"id": "C4-43", "completo": True})
+    assert dopo["completi"] == {"C4-43": "sorteggiato"}
+
+
+def test_la_zona_dice_dove_sono_le_viste(tavolo):
+    z = chiama(tavolo, "/zona")[1]
+    assert z["viste"] == {"foto": "/foto/{z}/{x}/{y}", "rilievo": "/rilievo/{z}/{x}/{y}"}
+    (sud, ovest), (nord, est) = z["limiti"]
+    angoli = [p for r in z["riquadri"] for p in r["bordo"]]
+    assert all(sud <= lat <= nord and ovest <= lon <= est for lat, lon in angoli)
+
+
 def test_traccia_gpx_solo_propria(tavolo):
     gpx = (
         '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
@@ -98,6 +113,7 @@ def test_traccia_gpx_solo_propria(tavolo):
         ("/tratto", tratto(tipo=["sentiero"]), 400),
         ("/riquadro", {}, 400),
         ("/riquadro", {"id": 7, "completo": True}, 400),
+        ("/riquadro", {"id": ["C4-43"], "completo": True}, 400),
         ("/riquadro", {"id": "C5-1", "completo": True}, 400),
         ("/traccia", {"nome": "a", "contenuto": "ciao", "mia": True}, 400),
         ("/traccia/togli", {"id": [1]}, 400),

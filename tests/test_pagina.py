@@ -205,6 +205,37 @@ def test_quando_qualcosa_non_risponde(pagina):
     assert pagina.testo("#metri") != "0 m"
 
 
+def salva_senza_risposta(pagina):
+    """Il tratto arriva al quaderno ma la risposta si perde, come succede con poco campo."""
+
+    def perdi(strada):
+        strada.fetch()
+        strada.abort()
+
+    pagina.p.route("**/tratto", perdi)
+    pagina.disegna(*VIA)
+    pagina.p.click("#fine")
+    pagina.p.click("text=Pista o strada sterrata")
+    pagina.p.click("#salva")
+    pagina.attendi("#messaggio", "disegno resta qui")
+    pagina.p.unroute("**/tratto")
+
+
+def test_risposta_persa_e_salvataggio_ripetuto(pagina, tavolo):
+    salva_senza_risposta(pagina)
+    pagina.p.click("#salva")
+    pagina.attendi("#messaggio", "Salvato")
+    assert len(tavolo.quaderno.tratti()) == 1
+
+
+def test_risposta_persa_e_pagina_riaperta(pagina, tavolo):
+    salva_senza_risposta(pagina)
+    pagina.p.reload()
+    pagina.p.wait_for_selector("#guarda:not([hidden])")
+    assert len(tavolo.quaderno.tratti()) == 1
+    assert pagina.p.evaluate("localStorage.length") == 0
+
+
 @pytest.mark.parametrize("misura", [(390, 844), (720, 430)])
 def test_telefono_e_ingrandimento_doppio(pagina, misura):
     p = pagina.p

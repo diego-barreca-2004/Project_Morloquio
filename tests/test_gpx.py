@@ -39,3 +39,12 @@ def test_senza_nome_ne_data():
 def test_file_sbagliati(contenuto):
     with pytest.raises(ValueError):
         leggi(contenuto, "x.gpx")
+
+
+def test_una_traccia_fitta_si_alleggerisce():
+    """Un punto al secondo pesa troppo per il sito: ne basta uno ogni 3 metri."""
+    punti = "".join(f'<trkpt lat="{38 + i * 5e-6:.7f}" lon="15.6"/>' for i in range(201))
+    testo = f"<gpx><trk><trkseg>{punti}</trkseg></trk></gpx>"
+    ((linea,),) = [leggi(testo.encode(), "a.gpx")[2]]
+    assert linea[0] == [15.6, 38.0] and linea[-1] == [15.6, 38.001]
+    assert 30 <= len(linea) <= 40

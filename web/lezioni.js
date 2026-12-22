@@ -13,21 +13,25 @@ const TIPI = {
 const FONTI = { visto: "visto sulla mappa", passato: "percorso di persona", riferito: "riferito da chi lo conosce" };
 const PASSA = { si: "Ci si passa a piedi.", no: "Non ci si passa a piedi.", non_so: "" };
 const BOZZA = "morloquio-bozza";
+const NON_RISPONDE = ["127.0.0.1", "localhost"].includes(location.hostname)
+  ? "Il programma non risponde. Riapri le lezioni dal terminale: il disegno resta qui."
+  : "Il sito non risponde. Controlla la connessione e riprova: il disegno resta qui.";
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((el) => [el.id, el]));
 const metri = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2).replace(".", ",")} km`);
 const leggiBozza = () => {
-  try { return JSON.parse(localStorage.getItem(BOZZA)) ?? []; } catch { return []; }
+  try { return JSON.parse(localStorage.getItem(BOZZA)) ?? {}; } catch { return {}; }
 };
 
-let zona, stato, modo = "guarda", punti = [], scelta = null;
+// Il disegno ha un nome suo da quando nasce: se la risposta si perde e si salva di nuovo, resta uno solo.
+let zona, stato, modo = "guarda", nome = null, punti = [], scelta = null;
 
 const mappa = L.map("mappa", { zoomControl: false, doubleClickZoom: false, preferCanvas: true, minZoom: 12, maxZoom: 20 });
 L.control.zoom({ zoomInTitle: "Ingrandisci", zoomOutTitle: "Rimpicciolisci" }).addTo(mappa);
 L.control.scale({ imperial: false, position: "topright" }).addTo(mappa);
 mappa.attributionControl.setPrefix(false);
-const foto = L.tileLayer("/foto/{z}/{x}/{y}", { maxNativeZoom: 18, maxZoom: 20, attribution: "Foto © AGEA 2024, CC BY 4.0" }).addTo(mappa);
-const rilievo = L.tileLayer("/rilievo/{z}/{x}/{y}", { maxNativeZoom: 17, maxZoom: 20, opacity: 0, attribution: "Rilievo LiDAR © MASE, CC BY 4.0" }).addTo(mappa);
+const foto = L.tileLayer("", { maxNativeZoom: 18, maxZoom: 20, attribution: "Foto © AGEA 2024, CC BY 4.0" });
+const rilievo = L.tileLayer("", { maxNativeZoom: 17, maxZoom: 20, opacity: 0, attribution: "Rilievo LiDAR © MASE, CC BY 4.0" });
 foto.on("tileerror", () => dici("La foto non arriva dal geoportale AGEA. Controlla la connessione, poi sposta la mappa.", true));
 
 const griglia = L.layerGroup(), finiti = L.layerGroup().addTo(mappa), tracce = L.layerGroup().addTo(mappa);
@@ -38,16 +42,17 @@ function dici(testo, errore = false) {
   ui.messaggio.classList.toggle("errore", errore);
 }
 
-async function chiedi(indirizzo, dati) {
-  const opzioni = dati && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dati) };
+async function chiedi(indirizzo, dati, testate) {
+  const opzioni = dati ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dati) } : { headers: testate };
   let risposta;
   try {
     risposta = await fetch(indirizzo, opzioni);
   } catch {
-    throw Error("Il programma non risponde. Riapri le lezioni dal terminale: il disegno resta qui.");
+    throw Error(NON_RISPONDE);
   }
-  const corpo = await risposta.json();
-  if (!risposta.ok) throw Error(corpo.errore);
+  const corpo = await risposta.json().catch(() => null);
+  if (risposta.status === 413) throw Error(corpo?.errore ?? "Il file è troppo grande.");
+  if (!risposta.ok || !corpo) throw Error(corpo?.errore ?? NON_RISPONDE);
   return corpo;
 }
 
@@ -157,7 +162,7 @@ function mostraDisegno() {
   ui.fine.disabled = lunghezza() < 5;
   ui.indietro.disabled = !punti.length;
   try {
-    if (punti.length) localStorage.setItem(BOZZA, JSON.stringify(punti));
+    if (punti.length) localStorage.setItem(BOZZA, JSON.stringify({ nome, punti }));
     else localStorage.removeItem(BOZZA);
   } catch { /* senza memoria del browser la bozza vive solo in questa pagina */ }
 }
@@ -200,7 +205,7 @@ async function salva(evento) {
   ui.salva.disabled = true;
   try {
     await aggiorna("/tratto", {
-      id: crypto.randomUUID().replaceAll("-", ""),
+      id: nome,
       tipo: campi.tipo.value,
       fonte: campi.fonte.value,
       quando: ui.data.hidden ? "" : campi.quando.value,
@@ -218,6 +223,9 @@ async function salva(evento) {
     ui.salva.disabled = false;
   }
 }
+
+// Battito, cadenza e altri dati del corpo: non servono e non devono uscire dal telefono.
+const senzaExtra = (testo) => testo.replace(/<extensions>[^]*?<\/extensions>/g, "");
 
 function mescola(valore) {
   ui.misto.value = valore;
@@ -239,7 +247,7 @@ for (const [valore, t] of Object.entries(TIPI)) {
   ui.tipi.append(riga);
 }
 
-ui.disegna.onclick = () => { scelta = null; dici(""); passa("disegna"); };
+ui.disegna.onclick = () => { nome = crypto.randomUUID().replaceAll("-", ""); scelta = null; dici(""); passa("disegna"); };
 ui.fine.onclick = finisci;
 ui.annulla.onclick = annulla;
 ui.riprendi.onclick = () => passa("disegna");
@@ -258,7 +266,7 @@ ui.acaso.onclick = () => {
 ui.gpx.onchange = async () => {
   const [file] = ui.gpx.files;
   if (!file) return;
-  await fai("/traccia", { nome: file.name, contenuto: await file.text(), mia: true }, "Traccia caricata: è la linea bianca a puntini. Usala come guida per disegnare.");
+  await fai("/traccia", { nome: file.name, contenuto: senzaExtra(await file.text()), mia: true }, "Traccia caricata: è la linea bianca a puntini. Usala come guida per disegnare.");
   ui.gpx.value = "";
 };
 mappa.on("zoomend", mostraGriglia);
@@ -288,6 +296,10 @@ document.addEventListener("keydown", (e) => {
   try {
     zona = await chiedi("/zona");
     mappa.setView(zona.centro, 17);
+    for (const [vista, livello] of Object.entries({ foto, rilievo })) {
+      livello.options.bounds = L.latLngBounds(zona.limiti);
+      livello.setUrl(zona.viste[vista]).addTo(mappa);
+    }
     for (const r of zona.riquadri) L.polygon(r.bordo, { color: "#ffffff", weight: 1, opacity: 0.45, fill: false, interactive: false }).addTo(griglia);
     // Un solo poligono, così dove due zone si sovrappongono il velo non raddoppia.
     L.polygon(zona.esame.map((b) => [b.bordo]), { stroke: false, fillColor: "#17211c", fillOpacity: 0.78, fillRule: "nonzero", interactive: false }).addTo(mappa);
@@ -296,8 +308,9 @@ document.addEventListener("keydown", (e) => {
         .bindTooltip("Sigillato per l'esame", { permanent: true, direction: "center", className: "nome" }).addTo(mappa);
     }
     mostraGriglia();
-    punti = leggiBozza();
     await aggiorna("/stato");
+    const bozza = leggiBozza();
+    if (bozza.nome && !stato.tratti.some((t) => t.id === bozza.nome)) ({ nome, punti } = bozza);
     passa(punti.length ? "disegna" : "guarda");
     if (punti.length) { mappa.fitBounds(punti, { maxZoom: 18 }); dici("Ho ritrovato un disegno non salvato."); }
   } catch (e) {
