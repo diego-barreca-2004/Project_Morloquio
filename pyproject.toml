@@ -25,11 +25,19 @@ dev = ["pytest>=8", "ruff>=0.9"]
 pagina = [
     "playwright>=1.63",
 ]
+rete = [
+    "torch>=2.10",
+]
 ricerca = ["geopandas>=1.0"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [tool.ruff]
 line-length = 100
@@ -41,3 +49,6 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
