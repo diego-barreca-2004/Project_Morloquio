@@ -39,6 +39,8 @@ Ortofoto AGEA 2024, 20 cm, CC BY 4.0 secondo le [note legali](https://geoportale
 
 `privato/quaderno.sqlite3`, con 20 copie automatiche in `privato/copie/`. Non va su GitHub. La pagina le esporta in GeoJSON. Le tracce GPS caricate restano nel quaderno e non vengono esportate, perché raccontano dove è stata una persona.
 
+Chi disegna sul sito scrive in un archivio privato su Vercel: ogni salvataggio è una versione nuova e restano le ultime 100. `uv run morloquio ritira` unisce quelle lezioni a questo quaderno. Un tratto tolto da una parte resta tolto, e le tracce GPS restano dove sono state caricate.
+
 ## Prima misura: la cavità
 
 Fatta il 22 dicembre 2026, per controllare l'idea di partenza prima di scrivere il piano. Il profilo del terreno lungo vie note è confrontato con quello di linee identiche spostate di 20-30 m. Il numero dice quante volte su 100 la via vera ha il segno più forte. A caso sarebbe 50. Fra parentesi l'intervallo al 95%.

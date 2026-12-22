@@ -23,6 +23,8 @@ uv run morloquio lezioni
 
 Si apre una pagina sul tuo computer. Le lezioni restano in `privato/`, fuori da questa repo.
 
+Per disegnare anche dal telefono la stessa pagina si pubblica su Vercel: `uv run morloquio sito` prepara la cartella e stampa il comando. Servono un archivio Blob privato e una chiave in `CHIAVE_LEZIONI`. Il link personale è `https://il-tuo-sito/#chiave=...` e va scritto in `privato/sito.txt`. `uv run morloquio ritira` riporta le lezioni sul computer.
+
 ## Dove leggere il resto
 
 - [PIANO.md](PIANO.md): la domanda di ricerca, le fasi e quando si passa alla successiva

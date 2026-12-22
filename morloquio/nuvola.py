@@ -9,6 +9,7 @@ import gzip
 import hmac
 import json
 import tempfile
+import time
 import traceback
 from collections.abc import Callable
 from http.cookies import CookieError, SimpleCookie
@@ -20,6 +21,7 @@ from morloquio.sportello import Sportello, stato
 BISCOTTO = "__Host-morloquio"
 DURATA = 400 * 24 * 3600  # il massimo che i browser concedono
 TENTATIVI = 5
+SCADENZA = 600  # secondi
 
 
 class Nuvola:
@@ -27,16 +29,25 @@ class Nuvola:
 
     def __init__(self, archivio):
         self.archivio = archivio
-        self._ultima = None  # numero e contenuto insieme, così due richieste non li mescolano
+        self._ultima = None  # tutto insieme, così due richieste non mescolano numero e contenuto
+
+    def _ricorda(self, numero: int, contenuto: bytes) -> tuple[int, bytes]:
+        self._ultima = time.time(), numero, contenuto
+        return numero, contenuto
+
+    def _ricordo(self) -> tuple[int, bytes] | None:
+        """Scade, perché le versioni vecchie si buttano e da lì non si troverebbero le nuove."""
+        if self._ultima and time.time() - self._ultima[0] < SCADENZA:
+            return self._ultima[1:]
+        return None
 
     def _rileggi(self) -> tuple[int, bytes]:
-        numero, contenuto = self._ultima or (max(self.archivio.numeri(), default=0), None)
+        numero, contenuto = self._ricordo() or (max(self.archivio.numeri(), default=0), None)
         while self.archivio.esiste(numero + 1):
             numero, contenuto = numero + 1, None
         if contenuto is None:
             contenuto = self.archivio.leggi(numero) if numero else b""
-        self._ultima = numero, contenuto
-        return self._ultima
+        return self._ricorda(numero, contenuto)
 
     @staticmethod
     def _usa[T](contenuto: bytes, azione: Callable[[Quaderno], T]) -> tuple[T, bytes]:
@@ -49,13 +60,13 @@ class Nuvola:
         return self._usa(self._rileggi()[1], domanda)[0]
 
     def cambia[T](self, azione: Callable[[Quaderno], T]) -> T:
-        numero, contenuto = self._ultima or self._rileggi()
+        numero, contenuto = self._ricordo() or self._rileggi()
         for _ in range(TENTATIVI):
             esito, nuovo = self._usa(contenuto, azione)
             if nuovo == contenuto:
                 return esito
             if self.archivio.scrivi(numero + 1, nuovo):
-                self._ultima = numero + 1, nuovo
+                self._ricorda(numero + 1, nuovo)
                 return esito
             numero, contenuto = self._rileggi()
         raise ConnectionError("Troppi salvataggi insieme.")

@@ -3,12 +3,13 @@ import http.client
 import json
 import sqlite3
 import threading
+import time
 from http.server import ThreadingHTTPServer
 
 import pytest
 from test_quaderno import tratto
 
-from morloquio.nuvola import BISCOTTO, Nuvola, SportelloDelSito
+from morloquio.nuvola import BISCOTTO, SCADENZA, Nuvola, SportelloDelSito
 from morloquio.quaderno import Quaderno, Rifiuto
 
 CHIAVE = "una-chiave-lunga-e-segreta"
@@ -72,6 +73,21 @@ def test_chi_riparte_da_zero_trova_l_ultima_versione():
     assert nomi(dopo) == {a["id"]} and dopo.leggi(Quaderno.completi) == {"C4-37": "scelto"}
     dopo.leggi(Quaderno.tratti)
     assert cassetto.elenchi == 2, "l'elenco costa: si chiede una volta sola per avvio"
+
+
+def test_chi_e_rimasto_fermo_a_lungo_riparte_dall_elenco(monkeypatch):
+    """Le versioni vecchie si buttano: ripartire da una di quelle coprirebbe i disegni nuovi."""
+    cassetto, a, b, c = Cassetto(), tratto(), tratto(), tratto()
+    ferma, attiva = Nuvola(cassetto), Nuvola(cassetto)
+    ferma.cambia(lambda q: q.salva(a))
+    attiva.cambia(lambda q: q.salva(b))
+    attiva.cambia(lambda q: q.completa("C4-37", True, "scelto"))
+    del cassetto.versioni[1], cassetto.versioni[2]
+    dopo = time.time() + SCADENZA + 1
+    monkeypatch.setattr(time, "time", lambda: dopo)
+    ferma.cambia(lambda q: q.salva(c))
+    assert sorted(cassetto.versioni) == [3, 4]
+    assert nomi(Nuvola(cassetto)) == {a["id"], b["id"], c["id"]}
 
 
 def test_un_rifiuto_o_una_ripetizione_non_scrivono():

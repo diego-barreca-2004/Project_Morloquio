@@ -1,14 +1,15 @@
 # Handoff, 22 dicembre 2026
 
-**Stato:** fase 1 di 6. Il tavolo delle lezioni è pronto, ma non c'è ancora nessuna lezione e nessuna rete.
+**Stato:** fase 1 di 6. Il tavolo delle lezioni è pronto, sul computer e su un sito protetto, ma non c'è ancora nessuna lezione e nessuna rete.
 
 **Prossimo passo dell'agente:** Task 1 di [docs/superpowers/plans/2026-12-22-primo-allievo.md](docs/superpowers/plans/2026-12-22-primo-allievo.md), poi in ordine fino al Task 5. Si costruiscono con dati finti e non aspettano nessuno.
 
-**Prossimo passo di chi insegna, in parallelo:** `uv run morloquio lezioni`, 20 riquadri, circa 1 ora e 40 anche a pezzi.
+**Prossimo passo di chi insegna, in parallelo:** disegnare 20 riquadri sul sito, dal link personale in `privato/sito.txt`. Circa 1 ora e 40, anche a pezzi. Le lezioni arrivano qui con `uv run morloquio ritira`.
 
 ## Che cosa funziona, provato
 
 - **Pagina delle lezioni.** Disegno con mouse e tastiera, scheda, riquadri scelti e a sorte, tracce GPX, bozza ritrovata dopo una chiusura, esportazione, zona d'esame chiusa, telefono, ingrandimento al 200%.
+- **Sito delle lezioni.** La stessa pagina online, provata dal vivo: ingresso con il link personale, sei salvataggi insieme senza perdite, risposta persa e ripetuta senza doppioni, disegno con le dita, ritiro sul computer.
 - **Dati.** Mosaici LiDAR a 1 m per 1.168 riquadri. Foto 2024 mostrata a pezzi e tenuta in cache.
 - **Muro.** Il programma scarica solo dalle fonti della rete e apre i rivali solo a mappa congelata.
 - **Esame.** Sorteggio, stima e verdetto, con intervalli controllati da 500 esami simulati a ogni giro di prove.
@@ -40,6 +41,7 @@
 - Il sito del ministero blocca i browser automatici. Un client HTTP semplice funziona.
 - Una cavità netta con due sponde è quasi sempre acqua. Va usata quella rispetto al pendio.
 - Il primo sorteggio dell'esame aveva preso un blocco a 420 m dal borgo. Ora vale la distanza minima di 1 km. Il sorteggio non si rifà.
+- Su Vercel rasterio non parte, perché manca `libexpat`. Le conversioni di `zona` usano pyproj, con gli stessi risultati.
 - La pagina vieta `eval`: nelle prove con Playwright si usa `expect`, non `wait_for_function`.
 - `tests/test_pagina.py` si salta da sola se manca il browser: `uv run playwright install chromium`.
 
