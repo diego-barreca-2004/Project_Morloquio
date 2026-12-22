@@ -55,11 +55,11 @@ def test_il_rilievo_del_sito(cartella, mosaico):  # noqa: F811
 
 
 def test_la_funzione_parte_leggera(cartella):
-    """Ogni libreria in più allunga la prima risposta. scipy e Pillow servono solo al computer."""
+    """Su Vercel rasterio non parte, perché manca libexpat. Le altre allungano la prima risposta."""
     prova = (
         f"import sys; sys.path.insert(0, {str(cartella)!r}); import morloquio.nuvola as n; "
         f"assert n.__file__.startswith({str(cartella)!r}); "
-        "assert not {'scipy', 'PIL', 'morloquio.dati'} & set(sys.modules)"
+        "assert not {'rasterio', 'numpy', 'scipy', 'PIL'} & set(sys.modules)"
     )
     subprocess.run([sys.executable, "-c", prova], check=True, cwd=cartella)
 

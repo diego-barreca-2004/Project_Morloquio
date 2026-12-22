@@ -76,6 +76,8 @@ def test_ritirato_non_si_esporta_ma_resta_nella_storia(quaderno, tmp_path):
         {"punti": [[15.6, 38.0, 3], [15.6, 38.0]]},
         {"punti": [["15.6", 38.0], [15.6, 38.0]]},
         {"punti": punti((1, 1), (2, 2))},
+        {"punti": [[180, 84.9], [-180, -84.9]]},
+        {"punti": [[105, 0], [105, 0.01]]},
         {"punti": punti((10, 10), (110, 10)) * 1001},
         {"fonte": "passato"},
         {"fonte": "passato", "quando": "2199-01"},

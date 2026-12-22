@@ -218,9 +218,9 @@ class Quaderno:
                 tratti,
             )
             db.executemany(
-                """INSERT INTO riquadri SELECT ?1, ?2, ?3, ?4
-                WHERE NOT EXISTS (SELECT 1 FROM riquadri WHERE quando = ?1 AND id = ?2)""",
-                riquadri,
+                """INSERT INTO riquadri SELECT ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM riquadri WHERE quando = ? AND id = ?)""",
+                [(*r, *r[:2]) for r in riquadri],
             )
             return db.total_changes
 

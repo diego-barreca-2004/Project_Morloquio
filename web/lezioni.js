@@ -292,6 +292,15 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
 });
 
+// Sul sito il link personale serve una volta: poi il browser ricorda e la chiave sparisce dall'indirizzo.
+async function entra() {
+  const chiave = location.hash.match(/^#chiave=(.+)$/)?.[1];
+  if (!chiave) return;
+  await chiedi("/entra", null, { Authorization: `Bearer ${chiave}` });
+  history.replaceState(null, "", "/");
+}
+window.addEventListener("hashchange", () => location.reload());
+
 (async () => {
   try {
     zona = await chiedi("/zona");
@@ -308,6 +317,7 @@ document.addEventListener("keydown", (e) => {
         .bindTooltip("Sigillato per l'esame", { permanent: true, direction: "center", className: "nome" }).addTo(mappa);
     }
     mostraGriglia();
+    await entra();
     await aggiorna("/stato");
     const bozza = leggiBozza();
     if (bozza.nome && !stato.tratti.some((t) => t.id === bozza.nome)) ({ nome, punti } = bozza);

@@ -158,6 +158,7 @@ source = { editable = "." }
 dependencies = [
     { name = "numpy" },
     { name = "pillow" },
+    { name = "pyproj" },
     { name = "rasterio" },
     { name = "scipy" },
 ]
@@ -178,6 +179,7 @@ ricerca = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.2" },
     { name = "pillow", specifier = ">=11" },
+    { name = "pyproj", specifier = ">=3.7" },
     { name = "rasterio", specifier = ">=1.4" },
     { name = "scipy", specifier = ">=1.15" },
 ]

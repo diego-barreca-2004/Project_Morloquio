@@ -5,18 +5,22 @@ uv sync --all-groups && uv run playwright install chromium && uv run pytest test
 
 import json
 import threading
+from http.server import ThreadingHTTPServer
 
 import pytest
+from test_nuvola import CHIAVE, Cassetto
 
 from morloquio import tessere, zona
-from morloquio.lezioni import Tavolo
+from morloquio.lezioni import FILE, PAGINE, Tavolo, descrizione_zona
+from morloquio.nuvola import Nuvola, SportelloDelSito
 from morloquio.quaderno import Quaderno
 
 playwright = pytest.importorskip("playwright.sync_api")
 
 SORTEGGIATO = "D6-25"
 GPX = """<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Prova</name><trkseg>
-<trkpt lat="38.0750" lon="15.6760"><time>2026-05-01T08:00:00Z</time></trkpt>
+<trkpt lat="38.0750" lon="15.6760"><time>2026-05-01T08:00:00Z</time>
+<extensions><battito>151</battito></extensions></trkpt>
 <trkpt lat="38.0765" lon="15.6790"/></trkseg></trk></gpx>"""
 
 
@@ -163,7 +167,9 @@ def test_traccia_gpx(pagina, tavolo):
         file = {"name": "giro.gpx", "mimeType": "application/gpx+xml", "buffer": contenuto}
         pagina.p.set_input_files("#gpx", file)
 
-    carica(GPX.encode())
+    with pagina.p.expect_request("**/traccia") as spedita:
+        carica(GPX.encode())
+    assert "38.0765" in spedita.value.post_data and "battito" not in spedita.value.post_data
     pagina.attendi("#tracce", "Prova")
     carica(b"ciao")
     pagina.attendi("#messaggio", "non è un GPX")
@@ -234,6 +240,74 @@ def test_risposta_persa_e_pagina_riaperta(pagina, tavolo):
     pagina.p.wait_for_selector("#guarda:not([hidden])")
     assert len(tavolo.quaderno.tratti()) == 1
     assert pagina.p.evaluate("localStorage.length") == 0
+
+
+@pytest.fixture
+def sito():
+    """Il sito in piccolo: pagine aperte a tutti, il resto dietro la chiave."""
+
+    class Prova(SportelloDelSito):
+        nuvola, chiave, ordine = Nuvola(Cassetto()), CHIAVE, (SORTEGGIATO,)
+
+        def origine(self):
+            return f"http://{self.headers['Host']}"
+
+        def do_GET(self):
+            if self.path in FILE:
+                nome, mime = FILE[self.path]
+                return self.rispondi((PAGINE / nome).read_bytes(), mime)
+            if self.path == "/zona":
+                return self.rispondi(descrizione_zona())
+            return super().do_GET()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Prova) as server:
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        yield server
+        server.shutdown()
+
+
+def test_si_entra_con_il_link_personale(browser, sito):
+    contesto = browser.new_context()
+    contesto.set_default_timeout(5_000)
+    p = contesto.new_page()
+    p.route("**/{foto,rilievo}/**", lambda r: r.fulfill(body=tessere.VUOTA))
+    casa = f"http://127.0.0.1:{sito.server_port}/"
+    messaggio = playwright.expect(p.locator("#messaggio"))
+    p.goto(casa)
+    messaggio.to_contain_text("link personale")
+    with p.expect_response("**/entra") as risposta:
+        p.goto(f"{casa}#chiave=sbagliata")
+    assert risposta.value.status == 401
+    messaggio.to_contain_text("link personale")
+    p.goto(f"{casa}#chiave={CHIAVE}")
+    p.wait_for_selector("#guarda:not([hidden])")
+    assert p.url == casa, "la chiave non resta nella barra dell'indirizzo"
+    assert CHIAVE not in p.evaluate("document.cookie + JSON.stringify(localStorage)")
+    p.goto(casa)
+    p.wait_for_selector("#guarda:not([hidden])")
+    contesto.close()
+
+
+def test_si_disegna_con_le_dita(browser, tavolo):
+    contesto = browser.new_context(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    )
+    contesto.set_default_timeout(5_000)
+    p = contesto.new_page()
+    p.route("**/{foto,rilievo}/**", lambda r: r.fulfill(body=tessere.VUOTA))
+    p.goto(f"http://127.0.0.1:{tavolo.server_port}")
+    p.tap("#disegna")
+    assert "Tocca" in p.inner_text("#disegno")
+    q = p.locator("#mappa").bounding_box()
+    for x, y in ((0.3, 0.4), (0.5, 0.45), (0.7, 0.6)):
+        p.touchscreen.tap(q["x"] + q["width"] * x, q["y"] + q["height"] * y)
+        p.wait_for_timeout(400)
+    p.tap("#fine")
+    p.tap("text=Pista o strada sterrata")
+    p.tap("#salva")
+    playwright.expect(p.locator("#messaggio")).to_contain_text("Salvato")
+    assert len(tavolo.quaderno.tratti()[0]["punti"]) == 3
+    contesto.close()
 
 
 @pytest.mark.parametrize("misura", [(390, 844), (720, 430)])
