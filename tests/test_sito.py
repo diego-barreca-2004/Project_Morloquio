@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 from PIL import Image
 from pyproj import Transformer
-from test_dati import confine, mosaico, vieta_letture_sigillate  # noqa: F401
 from test_quaderno import tratto
 
 from morloquio import lezioni, muro, sito, sportello, tessere, zona
@@ -22,13 +21,22 @@ CONFIGURAZIONE = json.loads((sito.MODELLO / "vercel.json").read_text())
 
 
 @pytest.fixture(scope="module")
-def cartella(mosaico, tmp_path_factory):  # noqa: F811
+def cartella(mosaico, tmp_path_factory):
+    tutte = tessere.della_zona
+
+    def campione(zoom):
+        """A zoom 16 bastano i due fogli finti e una cornice di tessere vuote."""
+        for z, x, y in tutte(zoom):
+            if z == 12 or (abs(x - 35622) <= 4 and abs(y - 25262) <= 4):
+                yield z, x, y
+
     uscita = tmp_path_factory.mktemp("sito")
     (uscita / ".vercel").mkdir()
     (uscita / "public").mkdir()
     (uscita / "public" / "vecchio.html").write_text("resto di una volta prima")
     with pytest.MonkeyPatch.context() as m:
         m.setattr(sito, "ZOOM", (12, 16))
+        m.setattr(tessere, "della_zona", campione)
         sito.prepara(uscita, mosaico)
     return uscita
 
@@ -44,7 +52,7 @@ def test_nella_cartella_c_e_solo_quello_che_serve(cartella):
     }
 
 
-def test_la_zona_del_sito(cartella, mosaico):  # noqa: F811
+def test_la_zona_del_sito(cartella, mosaico):
     z = json.loads((cartella / "public" / "zona.json").read_text())
     assert z["riquadri"] == lezioni.descrizione_zona()["riquadri"]
     assert z["viste"] == {"foto": tessere.FOTO, "rilievo": "/rilievo/{z}/{x}/{y}.webp"}
@@ -52,9 +60,10 @@ def test_la_zona_del_sito(cartella, mosaico):  # noqa: F811
     assert ordine == list(lezioni.sorteggio(mosaico)) and ordine
 
 
-def test_il_rilievo_del_sito(cartella, mosaico):  # noqa: F811
+def test_il_rilievo_del_sito(cartella, mosaico):
     tessera = cartella / "public" / "rilievo" / "16" / "35622" / "25262.webp"
     assert tessere.rilievo(16, 35622, 25262, mosaico) and tessera.read_bytes()[8:12] == b"WEBP"
+    assert not (cartella / "public/rilievo/16/35618/25258.webp").exists()
     pagina = (sito.lezioni.PAGINE / "lezioni.js").read_text()
     assert f"minZoom: {min(sito.ZOOM)}," in pagina and f"maxNativeZoom: {max(sito.ZOOM)}," in pagina
 
@@ -62,7 +71,7 @@ def test_il_rilievo_del_sito(cartella, mosaico):  # noqa: F811
 @pytest.mark.parametrize("zoom", [12, 17])
 @pytest.mark.usefixtures("vieta_letture_sigillate")
 def test_il_rilievo_pubblicato_si_ferma_prima_della_fascia(
-    confine,  # noqa: F811
+    confine,
     zoom,
     monkeypatch,
     tmp_path,

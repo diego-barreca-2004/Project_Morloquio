@@ -202,6 +202,7 @@ def prepara(fogli: Path, uscita: Path = PRONTI) -> dict[str, list[str]]:
             tiled=True,
             compress="deflate",
             predictor=3,
+            sparse_ok=True,
         ) as foglio:
             foglio.write(mosaico, 1)
             foglio.update_tags(FONTE="MASE, Piano Straordinario di Telerilevamento, CC BY 4.0")
