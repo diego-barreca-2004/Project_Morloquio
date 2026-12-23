@@ -9,12 +9,14 @@ import numpy as np
 import rasterio
 from rasterio.transform import Affine, from_origin
 from scipy import ndimage
+from skimage.registration import phase_cross_correlation
 
 from morloquio import zona
+from morloquio.dati import PASSO_FOTO
 from morloquio.pagella import Linea
 from morloquio.quaderno import INGANNI, controlla_posto
 
-PASSO = 0.5
+PASSO = PASSO_FOTO
 CONTORNO = 64
 LATO = zona.LATO + 2 * CONTORNO
 CLASSI = ("niente", "naturale", "asfalto")
@@ -41,8 +43,16 @@ def _leggi(percorso, r, passo=1, bande=1):
     dati = np.full((bande, lato, lato), np.nan, "float32")
     tagli = (0, CONTORNO, LATO - CONTORNO, LATO)
     with rasterio.open(percorso) as foglio:
-        if foglio.crs != zona.CRS or foglio.res != (passo, passo):
+        t = foglio.transform
+        if (
+            foglio.crs != zona.CRS
+            or t != from_origin(t.c, t.f, passo, passo)
+            or t.c % passo
+            or t.f % passo
+        ):
             raise ValueError(f"{r.id}: controlla griglia e coordinate di {percorso.name}.")
+        if bande == 4 and (foglio.count != 4 or foglio.dtypes != ("uint8",) * 4):
+            raise ValueError(f"{r.id}: ricrea la foto con morloquio prepara-foto.")
         for a, b in pairwise(tagli):
             for c, d in pairwise(tagli):
                 x, y = r.ovest - CONTORNO + c, r.nord + CONTORNO - a
@@ -60,6 +70,47 @@ def _leggi(percorso, r, passo=1, bande=1):
                     pezzo.filled(np.nan)
                 )
     return dati
+
+
+def scostamento(foto: np.ndarray, dsm: np.ndarray) -> float:
+    """Traslazione in metri fra i bordi della foto e del DSM sulla griglia a mezzo metro."""
+    grigio = foto.mean(axis=0) if foto.ndim == 3 else foto
+    validi = np.isfinite(grigio) & np.isfinite(dsm)
+    # Il bordo di un buco comune darebbe un falso accordo a zero metri.
+    interni = ndimage.binary_erosion(validi, structure=np.ones((3, 3)))
+
+    def bordi(immagine):
+        z = immagine.astype("float32", copy=False)
+        forza = np.hypot(ndimage.sobel(z, axis=0), ndimage.sobel(z, axis=1))
+        campioni = forza[interni]
+        if not campioni.size or np.ptp(campioni) == 0:
+            raise ValueError("mancano bordi per allineare la foto al LiDAR.")
+        forza -= campioni.mean()
+        forza[~interni] = 0
+        return forza
+
+    spostamento, _, _ = phase_cross_correlation(bordi(dsm), bordi(grigio))
+    return float(np.linalg.norm(spostamento)) * PASSO
+
+
+def _foto(percorso, r, superficie, valido):
+    try:
+        dati = _leggi(percorso, r, PASSO, 4)
+    except rasterio.errors.RasterioIOError as errore:
+        raise ValueError(f"{r.id}: foto illeggibile. Controlla {percorso.name}.") from errore
+    if not (dati[3, valido] > 0).all() or not np.isfinite(dati[:3, valido]).all():
+        raise ValueError(f"{r.id}: manca la foto. Controlla la copertura dei fogli AGEA.")
+    rgb = dati[:3] / 255
+    rgb[:, ~valido] = 0
+    dsm = superficie.repeat(2, 0).repeat(2, 1)
+    dsm[~valido] = np.nan
+    try:
+        metri = scostamento(rgb, dsm)
+    except ValueError as errore:
+        raise ValueError(f"{r.id}: {errore}") from errore
+    if metri > 2:
+        raise ValueError(f"{r.id}: foto spostata di {metri:.2f} m. Controlla i GeoTIFF AGEA.")
+    return rgb
 
 
 def _nucleo(angolo):
@@ -173,8 +224,9 @@ def prepara(
     valido = np.isfinite(z) & np.isfinite(superficie)
     if not valido[CONTORNO:-CONTORNO, CONTORNO:-CONTORNO].any():
         raise ValueError(f"{r.id}: manca il LiDAR. Controlla i mosaici.")
+    validi = valido.repeat(2, 0).repeat(2, 1)
+    rgb = None if foto is None else _foto(foto, r, superficie, validi)
     terreno, direzione = _rilievo(z, superficie, valido)
-    valido = valido.repeat(2, 0).repeat(2, 1)
     disegni = []
     for tratto in tratti:
         punti = np.array(zona.in_metri(tratto["punti"]))
@@ -182,11 +234,5 @@ def prepara(
             punti.min(0) <= [r.est + CONTORNO + 6, r.nord + CONTORNO + 6]
         ).all():
             disegni.append((tratto["tipo"], punti))
-    bersaglio, peso = _etichette(griglia, disegni, completi, valido)
-    rgb = None
-    if foto is not None:
-        rgb = _leggi(foto, r, PASSO, 3) / 255
-        if not np.isfinite(rgb[:, valido]).all():
-            raise ValueError(f"{r.id}: manca la foto. Controlla il mosaico.")
-        rgb[:, ~valido] = 0
-    return Esempio(r, griglia, terreno, rgb, bersaglio, peso, tuple(disegni), direzione, valido)
+    bersaglio, peso = _etichette(griglia, disegni, completi, validi)
+    return Esempio(r, griglia, terreno, rgb, bersaglio, peso, tuple(disegni), direzione, validi)

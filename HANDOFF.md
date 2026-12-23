@@ -1,6 +1,8 @@
 # Handoff, 23 dicembre 2026
 
-**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5, il confronto LiDAR su tre semi, la curva della rete e la funzione `scegli`. Il prossimo passo è il Task 6 con foto finte. Mancano ancora le foto originali e i ripassi.
+**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5, il confronto LiDAR su tre semi, la curva della rete e la funzione `scegli`. Il Task 6 è provato con foto sintetiche. Mancano ancora le foto originali e i ripassi.
+
+**Foto per lo studio.** Il comando `uv run morloquio prepara-foto data/agea-2024` prepara il mosaico. Le prove con dati finti coprono sistemi di coordinate diversi, sigilli, buchi e scostamento dal DSM. Istruzioni e limiti in [docs/DATI.md](docs/DATI.md). Restano da preparare gli originali e controllare a vista due riquadri di lezione. Intanto si può collegare `studia` a `unet-foto` e `unet-entrambi` con prove sintetiche del Task 7. La classe `UNet` accetta già entrambi i nomi di occhio.
 
 **Per chi insegna.** Dal 23 dicembre alle 11:03, ora italiana, tutti i riquadri avranno almeno 24 ore. Ricaricare la pagina abituale, premere «Ripassa un riquadro», ridisegnare da zero e premere «Finisci il ripasso». Ripetere fino a completare due riquadri scelti e due a sorte. La pagina e `/stato` nascondono i disegni precedenti, le proposte e le tracce. Il secondo giro resta fuori dallo studio e dall'esportazione. La pagella riporta a parte l'accordo con i primi disegni suggeriti.
 
@@ -163,7 +165,7 @@ PY
 ## Che cosa manca
 
 1. Raccogliere i quattro ripassi e misurare l'accordo. Aggiungere lezioni scelte da chi conosce i posti.
-2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono dal Task 6.
+2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono per finire la verifica del Task 6.
 3. I candidati con la foto e la scelta finale su tre semi (Task 7 e 8), poi le fasi successive.
 
 ## Trappole già incontrate

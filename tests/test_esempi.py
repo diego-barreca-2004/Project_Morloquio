@@ -3,8 +3,8 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin, rowcol
 
-from morloquio import zona
-from morloquio.dati import VUOTO
+from morloquio import esempi, zona
+from morloquio.dati import VUOTO, prepara_foto
 from morloquio.esempi import _rilievo, prepara
 
 R = zona.riquadro("C4-44")
@@ -141,3 +141,113 @@ def test_un_buco_largo_non_porta_quote_da_oltre_il_contorno():
     z[:, 125:] = 100
     canali, _ = _rilievo(z, z, valido)
     assert not canali[:, :, :122].any()
+
+
+def _tetti():
+    z = np.zeros((378, 378), "float32")
+    z[100:120, 150:190] = 8
+    z[211:230, 107:155] = 6
+    z[260:300, 240:270] = 10
+    return z
+
+
+@pytest.mark.parametrize("dy,dx,metri", [(0, 6, 3), (-8, 6, 5), (0, 0, 0)])
+def test_lo_scostamento_fra_foto_e_lidar(dy, dx, metri):
+    dsm = _tetti().repeat(2, 0).repeat(2, 1)
+    foto = 200 - 12 * np.roll(dsm, (dy, dx), (0, 1))
+    assert esempi.scostamento(foto, dsm) == pytest.approx(metri, abs=0.5)
+
+
+def test_due_pendenze_costanti_non_allineano_la_foto():
+    y, x = np.indices((128, 128), dtype="float32")
+    with pytest.raises(ValueError, match="bordi"):
+        esempi.scostamento(y, x)
+
+
+def _foto_con_tetti(cartella, spostamento, buco=False):
+    dtm, dsm = versante(cartella, R, buco=True)
+    tetti = _tetti()
+    with rasterio.open(dsm, "r+") as f:
+        f.write(100 + tetti, 1)
+        f.write(np.full((20, 20), VUOTO, "float32"), 1, window=((80, 100), (80, 100)))
+    foto = cartella / "foto.tif"
+    with rasterio.open(
+        foto,
+        "w",
+        driver="GTiff",
+        count=4,
+        dtype="uint8",
+        height=756,
+        width=756,
+        transform=from_origin(R.ovest - 64, R.nord + 64, 0.5, 0.5),
+        crs=zona.CRS,
+    ) as f:
+        colore = np.roll(tetti.repeat(2, 0).repeat(2, 1), spostamento, 1)
+        for i in range(1, 4):
+            f.write((10 * i + 20 * colore).astype("uint8"), i)
+        valida = np.full((756, 756), 255, "uint8")
+        if buco:
+            valida[300, 300] = 0
+        f.write(valida, 4)
+        if buco:
+            f.colorinterp = (rasterio.enums.ColorInterp.undefined,) * 4
+    return dtm, dsm, foto
+
+
+def test_foto_mancante_per_un_riquadro(tmp_path):
+    with pytest.raises(ValueError, match=r"C4-44.*foto"):
+        prepara(R, [], [R.id], *_foto_con_tetti(tmp_path, 0, buco=True))
+
+
+def test_file_foto_assente(tmp_path, mosaici):
+    with pytest.raises(ValueError, match=r"C4-44.*foto"):
+        prepara(R, [], [R.id], *mosaici, tmp_path / "assente.tif")
+
+
+def test_foto_spostata_per_un_riquadro(tmp_path):
+    with pytest.raises(ValueError, match=r"C4-44.*3([.,]0+)? m"):
+        prepara(R, [], [R.id], *_foto_con_tetti(tmp_path, 6))
+
+
+def test_foto_a_due_metri_ammessa_e_buco_lidar_escluso(tmp_path):
+    dtm, dsm, foto = _foto_con_tetti(tmp_path, 4)
+    originali = tmp_path / "agea"
+    originali.mkdir()
+    foto.rename(originali / "tetti.tif")
+    mosaico = prepara_foto(originali, tmp_path / "pronti")
+    e = prepara(R, [], [R.id], dtm, dsm, mosaico)
+    assert e.foto.shape == (3, 756, 756) and e.foto.dtype == np.float32
+    assert e.foto[:, 300, 300] == pytest.approx(np.array([10, 20, 30]) / 255)
+    assert np.isfinite(e.foto).all() and not e.foto[:, 160:200, 160:200].any()
+
+
+def test_foto_uniforme_non_prova_che_i_bordi_coincidono(tmp_path):
+    dtm, dsm, foto = _foto_con_tetti(tmp_path, 0)
+    with rasterio.open(foto, "r+") as f:
+        f.write(np.zeros((3, 756, 756), "uint8"), [1, 2, 3])
+    with pytest.raises(ValueError, match=r"C4-44.*foto"):
+        prepara(R, [], [R.id], dtm, dsm, foto)
+
+
+def test_griglia_foto_sfalsata_ferma_la_lettura_prima_del_sigillo(tmp_path, monkeypatch):
+    r = next(r for r in zona.lezioni() if zona.sigillato(r.ovest, r.nord))
+    foto = tmp_path / "foto.tif"
+    with rasterio.open(
+        foto,
+        "w",
+        driver="GTiff",
+        count=4,
+        dtype="uint8",
+        height=756,
+        width=756,
+        transform=from_origin(r.ovest - 64, r.nord + 64.1, 0.5, 0.5),
+        crs=zona.CRS,
+    ):
+        pass
+
+    def vieta(*args, **kwargs):
+        pytest.fail("Aperta una finestra di pixel a cavallo del sigillo.")
+
+    monkeypatch.setattr(rasterio.DatasetReader, "read", vieta)
+    with pytest.raises(ValueError, match=r.id):
+        esempi._leggi(foto, r, 0.5, 4)

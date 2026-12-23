@@ -35,6 +35,18 @@ Ortofoto AGEA 2024, 20 cm, CC BY 4.0 secondo le [note legali](https://geoportale
 - **Per la pagina delle lezioni** arriva da sola, a pezzi da circa 47 cm, e resta in `data/cache/`.
 - **Per addestrare** si usano i GeoTIFF originali, perché la licenza nomina quelli. Si chiedono dal [geoportale](https://geoportale.agea.gov.it/): anno 2024, Calabria, i riquadri sulla zona, fino a 20 per richiesta. Servono un indirizzo e-mail e un controllo «non sono un robot», quindi lo fa una persona. Ogni foto pesa circa 1 GB. Vanno in `data/agea-2024/`.
 
+Metti i file `.tif` o `.tiff` direttamente nella cartella. Ogni file deve identificare le bande rosso, verde e blu a 8 bit. Poi esegui
+
+```sh
+uv run morloquio prepara-foto data/agea-2024
+```
+
+Il comando legge le coordinate da ogni GeoTIFF e scrive `data/pronti/foto.tif` in UTM 33N sulla griglia di studio a mezzo metro. La quarta banda indica la copertura. Vale zero dove manca la foto, anche nei blocchi sigillati e nella fascia. I pixel originali a cavallo del sigillo restano fuori dalla lettura. Al confine può quindi mancare una striscia di foto. Se la preparazione fallisce resta il mosaico precedente.
+
+Quando riceve il mosaico, `esempi.prepara` richiede la foto ovunque il LiDAR è valido, contorno compreso. Stima lo spostamento dai bordi della foto e del DSM. Se mancano dati o bordi, o se lo spostamento stimato supera 2 m, si ferma e indica il riquadro. Controlla la copertura, le coordinate e la posizione dei tetti rispetto al rilievo prima di riprovare. Le chiome e i cambiamenti fra i due voli possono alterare la stima.
+
+Per ripetere le prove con GeoTIFF sintetici usa `uv run pytest -q tests/test_dati.py tests/test_esempi.py -k foto`. La tolleranza della prova di riproiezione è un pixel, quella sugli spostamenti è mezzo metro. Restano da verificare gli originali AGEA e da ispezionare a vista due riquadri di lezione.
+
 ## Lezioni
 
 `privato/quaderno.sqlite3`, con 20 copie automatiche in `privato/copie/`. Non va su GitHub. La pagina le esporta in GeoJSON. Le tracce GPS caricate restano nel quaderno e non vengono esportate, perché raccontano dove è stata una persona.
