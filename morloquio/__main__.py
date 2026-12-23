@@ -104,6 +104,8 @@ def main(argomenti: list[str] | None = None) -> int:
         "prepara", help="unisce i fogli LiDAR del ministero in due mosaici"
     )
     prepara.add_argument("fogli", type=Path, help="cartella con dtm_1x1 e dsm_first_1x1")
+    foto = comandi.add_parser("prepara-foto", help="unisce le ortofoto originali AGEA 2024")
+    foto.add_argument("fogli", type=Path, help="cartella con i GeoTIFF originali")
     comandi.add_parser("sito", help="prepara in data/sito la pagina da pubblicare online")
     comandi.add_parser("ritira", help="porta su questo computer le lezioni disegnate sul sito")
     proponi = comandi.add_parser(
@@ -138,7 +140,15 @@ def main(argomenti: list[str] | None = None) -> int:
             print(errore, file=sys.stderr)
             return 1
 
-    from morloquio.dati import PRONTI, prepara
+    from morloquio.dati import PRONTI, prepara, prepara_foto
+
+    if scelta.comando == "prepara-foto":
+        try:
+            print(f"{prepara_foto(scelta.fogli, PRONTI)} pronto.")
+        except (ValueError, OSError) as errore:
+            print(errore, file=sys.stderr)
+            return 1
+        return 0
 
     for nome, rotti in prepara(scelta.fogli).items():
         print(f"{PRONTI / nome}.tif pronto. Fogli illeggibili: {', '.join(rotti) or 'nessuno'}.")
