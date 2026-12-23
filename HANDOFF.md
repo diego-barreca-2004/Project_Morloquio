@@ -140,6 +140,10 @@ PY
 
 ## Come provare il primo allievo
 
+**Durata su CPU.** Con `CUDA_VISIBLE_DEVICES='' UV_CACHE_DIR=/tmp/uv-morloquio-notte uv run --no-sync pytest -q --durations=10` le 319 prove sono passate in 56,74 e 54,85 secondi. Sono due misure sul portatile, la durata varia con il carico. Le prove condividono un solo mosaico sintetico. Per il comando `studia` e la prova di apprendimento della U-Net basta un versante più stretto.
+
+I nuovi mosaici LiDAR omettono su disco i blocchi interamente privi di quote. Rasterio li legge come dati mancanti. Per verificare quote, maschera e blocchi su disco usare `uv run --no-sync pytest -q tests/test_dati.py -k mosaico`. I mosaici esistenti restano utilizzabili.
+
 - **Dati finti.** `uv run pytest -q tests/test_pagella.py tests/test_esempi.py tests/test_vie.py tests/test_studio.py`. Le prove coprono riquadri vuoti, vie sul bordo, buchi nel LiDAR, incroci e ripetibilità della pagella. Per tutte le prove usa `uv run pytest -q`.
 - **Lezioni vere.** `uv run morloquio studia --candidati semplice` richiede i mosaici in `data/pronti/` e almeno 10 riquadri finiti in almeno 5 blocchi nel quaderno locale. È il minimo tecnico del Task 5. Lo studio esclude i blocchi di prova e i riquadri adiacenti a quelli di prova, anche in diagonale. Maschera anche una fascia larga quanto il contorno lungo il confine dei blocchi esclusi. Le stesse regole valgono per la divisione interna usata per scegliere la soglia.
 - **Risultati.** In `runs/AAAA-MM-GG-HHMM/`, leggi prima i riquadri sorteggiati di `pagella.md`. Gli intervalli al 95% derivano dal ricampionamento dei riquadri. `pagella.json` conserva anche le divisioni e le soglie. Entrambi riportano seme, versione del codice e impronta delle lezioni. Il voto misura l'accordo con i disegni. Per sapere dove si passa serve il controllo sul posto.

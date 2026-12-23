@@ -181,11 +181,13 @@ def test_studia_dino_usa_la_foto_e_scrive_la_pagella(pesi, tmp_path, monkeypatch
 
     def prepara(r, tratti, completi, dtm, dsm, foto=None):
         assert foto == dati.PRONTI / "foto.tif"
-        e = versante(r)
+        e = versante(r, colonne=70)
         return replace(e, foto=e.terreno[:3].copy())
 
     monkeypatch.setattr(esempi, "prepara", prepara)
     monkeypatch.setattr(dino, "Dino", lambda: Dino(passi=1))
     assert __main__.main(["studia", "--candidati", "dino", "--sessione", "foto"]) == 0
     p = json.loads((tmp_path / "runs/foto/pagella.json").read_text())
-    assert set(p["candidati"]["dino"]["voti_sorteggiati"]) == {r.id for r in RIQUADRI}
+    voti = p["candidati"]["dino"]["voti_sorteggiati"]
+    assert set(voti) == {r.id for r in RIQUADRI}
+    assert all(v["disegnati"] == 25 for v in voti.values())

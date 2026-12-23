@@ -68,8 +68,8 @@ def test_ritagli_allineati_anche_quando_si_spegne_un_occhio():
     assert (dati[:9, 15, 15] == 1).all()
 
 
-def test_impara_un_solo_riquadro(esempio):
-    e = replace(esempio, foto=None)
+def test_impara_un_solo_riquadro():
+    e = versante(RIQUADRI[0], colonne=70)
     rete = UNet("terreno", passi=150, larghezza=8)
     rete.impara([e], seme=0)
     p = rete.guarda(e)
@@ -159,7 +159,7 @@ def test_studia_prepara_gli_occhi_richiesti(tmp_path, monkeypatch, nomi, con_fot
 
     def prepara(r, tratti, completi, dtm, dsm, foto=None):
         assert foto == (dati.PRONTI / "foto.tif" if con_foto else None)
-        e = versante(r)
+        e = versante(r, colonne=70)
         return replace(e, foto=e.terreno[:3].copy()) if foto else e
 
     create = []
@@ -177,6 +177,7 @@ def test_studia_prepara_gli_occhi_richiesti(tmp_path, monkeypatch, nomi, con_fot
     assert list(pagella["candidati"]) == nomi.split(",")
     for dati_rete in pagella["candidati"].values():
         assert set(dati_rete["voti_sorteggiati"]) == {r.id for r in RIQUADRI}
+        assert all(v["disegnati"] == 25 for v in dati_rete["voti_sorteggiati"].values())
 
 
 def test_senza_cuda_la_rete_lascia_libera_la_scheda(tmp_path, monkeypatch, capsys):

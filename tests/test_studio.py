@@ -38,14 +38,14 @@ def test_ogni_riquadro_viene_provato_una_volta():
     assert sorted(chain.from_iterable(p for _, p in divisioni)) == sorted(r.id for r in RIQUADRI)
 
 
-def versante(r):
+def versante(r, colonne=160):
     griglia = from_origin(r.ovest, r.nord, 0.5, 0.5)
-    terreno = np.zeros((5, 100, 160), np.float32)
+    terreno = np.zeros((5, 100, colonne), np.float32)
     terreno[0] = 20 / 45
-    terreno[1, 18:24, 10:150] = 0.6
+    terreno[1, 18:24, 10:-10] = 0.6
     terreno[4, :40] = 0.25
     bersaglio = (terreno[1] > 0).astype("uint8")
-    via = np.array([[r.ovest + 5, r.nord - 10.5], [r.ovest + 75, r.nord - 10.5]])
+    via = np.array([[r.ovest + x, r.nord - 10.5] for x in (5, colonne * 0.5 - 5)])
     return Esempio(
         r,
         griglia,
@@ -229,7 +229,7 @@ def test_comando_con_quaderno_finto(tmp_path, monkeypatch, sessione):
     from morloquio import esempi
 
     monkeypatch.setattr(dati, "RADICE", tmp_path)
-    monkeypatch.setattr(esempi, "prepara", lambda r, *args: versante(r))
+    monkeypatch.setattr(esempi, "prepara", lambda r, *args: versante(r, colonne=70))
     q = Quaderno(tmp_path / "privato" / "quaderno.sqlite3")
     for r in RIQUADRI[:10]:
         q.completa(r.id, True, "sorteggiato")
