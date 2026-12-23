@@ -1,8 +1,87 @@
 # Handoff, 23 dicembre 2026
 
-**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5 e il confronto LiDAR del Task 7 con un seme. Il prossimo passo è ripeterlo con tre semi e misurare la curva di apprendimento. Mancano ancora le foto originali.
+**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5, il confronto LiDAR su tre semi e la curva della rete. Il prossimo passo è `scegli` con le sue prove. Mancano ancora le foto originali e i ripassi.
 
 **Per chi insegna.** Dal 23 dicembre alle 11:03, ora italiana, tutti i riquadri avranno almeno 24 ore. Ricaricare la pagina abituale, premere «Ripassa un riquadro», ridisegnare da zero e premere «Finisci il ripasso». Ripetere fino a completare due riquadri scelti e due a sorte. La pagina e `/stato` nascondono i disegni precedenti, le proposte e le tracce. Il secondo giro resta fuori dallo studio e dall'esportazione. La pagella riporta a parte l'accordo con i primi disegni suggeriti.
+
+## Tre semi sul solo LiDAR, 23 dicembre
+
+Sui 25 riquadri a sorte la rete guadagna **18,1 punti di F1** sul metodo semplice (al 95% da +9,2 a +26,5). Le proposte sono più precise, ma la rete perde circa due terzi delle vie disegnate. Tutti i disegni partono da suggerimenti. La percorribilità resta da verificare sul posto.
+
+| Candidato | Vie ritrovate (%) | Proposte giuste (%) | F1 medio (%) | F1 per seme 0, 1, 2 (%) |
+|---|---:|---:|---:|---:|
+| Semplice | 48,3 (36,2 a 63,0) | 10,0 (7,2 a 13,5) | 16,5 (12,3 a 21,5) | 16,3 / 17,3 / 16,0 |
+| U-Net terreno | 34,0 (22,4 a 48,5) | 35,3 (25,5 a 44,7) | 34,6 (24,5 a 44,2) | 35,6 / 34,0 / 34,2 |
+
+Ogni seme dà un voto sui metri totali. Le tabelle riportano la media dei tre voti. Per gli intervalli al 95% si ricampionano insieme gli stessi riquadri per ogni seme, candidato e quota. Gli intervalli valgono per questi semi e non tengono conto dell'influenza dei suggerimenti.
+
+Sui sorteggiati la rete ritrova da 2.880 a 3.305 m su 8.892, il semplice da 4.188 a 4.415. Su tutti i riquadri la rete sbaglia soprattutto in aperto, con 5.092 a 7.151 m falsi e 6.767 a 7.386 m mancanti. Nel bosco i falsi vanno da 383 a 590 m. Sono minimi e massimi osservati nei tre studi. Il seme 0 ripete i voti per riquadro del giro precedente.
+
+**Verifica interna delle soglie.** A lezioni complete, nella seconda divisione della rete i tre semi scelgono 0,1, 0,7 e 0,6. Ho provato a scegliere la soglia sulla media di due semi e a misurarla sul terzo, a rotazione, sempre sugli stessi disegni interni. Rispetto alla media delle due soglie applicate separatamente, la rete guadagna appena 0,4 punti di F1, da −1,2 a +2,2 nelle cinque divisioni. Questa verifica misura solo la stabilità tra semi. Le soglie delle pagelle restano quelle originali.
+
+### Curva della rete
+
+| Quota delle lezioni | F1 medio (%) | Scarto in punti dalla quota precedente |
+|---|---:|---:|
+| 25% | 20,5 (12,8 a 28,9) | |
+| 50% | 30,9 (20,3 a 40,9) | +10,5 (+3,5 a +17,1) |
+| 75% | 33,9 (22,1 a 45,2) | +2,9 (−0,04 a +5,55) |
+| 100% | 34,6 (24,5 a 44,2) | +0,7 (−1,7 a +3,9) |
+
+Il guadagno è chiaro dal primo quarto alla metà. Nei due passi successivi l'intervallo comprende lo zero. Con queste lezioni non sappiamo se aggiungerne altre aiuterebbe ancora. Gli scarti sono calcolati prima di arrotondare.
+
+Per ogni seme, i riquadri di studio di una quota restano nella successiva. Le quote si arrotondano al riquadro più vicino, con almeno due riquadri per separare studio e verifica. Si azzerano anche i pesi e i bersagli dei riquadri omessi che ricadono nei contorni, con la fascia di 6 m dell'asfalto. La verifica interna viene rifatta a ogni quota. Le prove esterne restano fisse.
+
+## Come ripetere la curva LiDAR
+
+Codice `49f2e3e`. Dopo `uv run morloquio ritira`, eseguire un comando per turno della scheda. Usare un prefisso nuovo per una replica. Per ogni seme in `0 1 2` usare prima il 100% con entrambi i candidati, poi il 25, 50 e 75% con la sola rete. Esempio per il primo turno:
+
+```sh
+timeout -s INT -k 30s 19m uv run --no-sync morloquio studia --candidati semplice,unet-terreno --seme 0 --quota 1 --sessione curva-lidar-100-0
+```
+
+Il nome è `curva-lidar-PERCENTUALE-SEME`. Per le quote ridotte usare `--candidati unet-terreno` e `--quota 0.25`, `0.5` o `0.75`. Dopo un'interruzione ripetere lo stesso comando. La ripresa controlla versione, lezioni, mosaici, candidati, seme e quota.
+
+Per leggere i risultati salvati:
+
+```sh
+uv run --no-sync python - <<'PY'
+import json
+from pathlib import Path
+from morloquio.studio import confronta, curva
+
+pagelle = [
+    json.loads(Path(f"runs/curva-lidar-{q}-{s}/pagella.json").read_text())
+    for q in (100, 25, 50, 75) for s in range(3)
+]
+print(json.dumps(confronta(pagelle[:3]), indent=2))
+print(json.dumps(curva("unet-terreno", pagelle), indent=2))
+
+from statistics import mean
+for p in pagelle[:3]:
+    for nome, c in p["candidati"].items():
+        print(p["seme"], nome, c["sorteggiati"]["metri"], c["ambienti"])
+        if p["seme"] == 0:
+            for n in range(1, 6):
+                def voti(cartella):
+                    file = Path("runs") / cartella / nome / f"divisione-{n}.json"
+                    return json.loads(file.read_text())["voti"]
+                assert voti("notte-lidar-0") == voti("curva-lidar-100-0")
+
+scarti = []
+for divisioni in zip(*(p["candidati"]["unet-terreno"]["pieghe"] for p in pagelle[:3])):
+    assert len({tuple(d["verifica"]) for d in divisioni}) == 1
+    print([d["soglia"] for d in divisioni])
+    f = [d["f1_interno"] for d in divisioni]
+    giro = []
+    for i, voto in enumerate(f):
+        a, b = f[(i + 1) % 3], f[(i + 2) % 3]
+        comune = max(voto, key=lambda s: a[s] + b[s])
+        giro.append(voto[comune] - mean(voto[max(x, key=x.get)] for x in (a, b)))
+    scarti.append(mean(giro))
+print(mean(scarti), min(scarti), max(scarti))
+PY
+```
 
 ## Pagelle del 22 dicembre
 
@@ -81,7 +160,7 @@ PY
 
 1. Raccogliere i quattro ripassi e misurare l'accordo. Aggiungere lezioni scelte da chi conosce i posti.
 2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono dal Task 6.
-3. I candidati con la foto, la curva di apprendimento e la scelta su tre semi (Task 7 e 8), poi le fasi successive.
+3. La funzione `scegli`, i candidati con la foto e la scelta finale su tre semi (Task 7 e 8), poi le fasi successive.
 
 ## Trappole già incontrate
 
