@@ -11,6 +11,7 @@ import tomllib
 import urllib.request
 from datetime import UTC, datetime
 from functools import cache
+from http.client import IncompleteRead
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,8 +32,13 @@ def fonti() -> dict[str, dict]:
 
 def _ammetti(indirizzo: str) -> None:
     parti = urlsplit(indirizzo)
-    siti = {s for f in fonti().values() if f["uso"] == "rete" for s in f["siti"]}
-    if parti.scheme != "https" or parti.hostname not in siti:
+    ammesso = any(
+        f["uso"] == "rete"
+        and parti.hostname in f["siti"]
+        and ("file" not in f or indirizzo == f["file"])
+        for f in fonti().values()
+    )
+    if parti.scheme != "https" or not ammesso:
         raise Vietato(f"{parti.hostname} non è una fonte da cui la rete può imparare.")
 
 
@@ -42,6 +48,28 @@ def scarica(indirizzo: str, attesa: float = 20) -> bytes:
     with urllib.request.urlopen(indirizzo, timeout=attesa) as risposta:
         _ammetti(risposta.url)
         return risposta.read()
+
+
+def pesi_dino(scarica_se_mancano: bool = False) -> Path:
+    fonte = fonti()["dinov2"]
+    percorso = DATI / "dinov2" / Path(fonte["file"]).name
+    if not percorso.is_file():
+        if not scarica_se_mancano:
+            raise FileNotFoundError("Pesi DINOv2 assenti. Esegui uv run morloquio scarica-dino.")
+        try:
+            contenuto = scarica(fonte["file"], attesa=90)
+        except IncompleteRead as errore:
+            raise OSError(
+                "Download interrotto. Riprova con uv run morloquio scarica-dino."
+            ) from errore
+        if hashlib.sha256(contenuto).hexdigest() != fonte["sha256"]:
+            raise ValueError("Il download di DINOv2 ha un'impronta diversa. Controlla la fonte.")
+        percorso.parent.mkdir(parents=True, exist_ok=True)
+        with percorso.open("xb") as file:
+            file.write(contenuto)
+    if _impronta(percorso) != fonte["sha256"]:
+        raise ValueError(f"{percorso} ha un'impronta diversa. Spostalo e ripeti scarica-dino.")
+    return percorso
 
 
 def _al_sito(link: str, percorso: str, dati: dict | None = None) -> bytes:

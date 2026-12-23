@@ -7,7 +7,7 @@ from morloquio import muro
 from morloquio.dati import DATI, RADICE
 
 APERTE = {"CC-BY-4.0", "CC0-1.0", "MIT", "Apache-2.0", "BSD-3-Clause", "ODbL-1.0"}
-CODICE = sorted((RADICE / "morloquio").glob("*.py"))
+CODICE = sorted((RADICE / "morloquio").rglob("*.py"))
 PAGINE = [RADICE / "web" / n for n in ("index.html", "lezioni.js", "lezioni.css")]
 
 
@@ -16,6 +16,13 @@ def test_ogni_fonte_ha_licenza_e_un_solo_uso():
         assert fonte["uso"] in muro.USI and fonte["prova"].startswith("https://"), nome
         assert (fonte["licenza"] in APERTE) == (fonte["uso"] != "occhio"), nome
         assert ("siti" in fonte) == (fonte["uso"] == "rete"), nome
+
+
+def test_solo_i_pesi_del_modello_generico():
+    indirizzo = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth"
+    muro._ammetti(indirizzo)
+    with pytest.raises(muro.Vietato):
+        muro._ammetti(indirizzo.replace("pretrain", "altro"))
 
 
 @pytest.mark.parametrize(
