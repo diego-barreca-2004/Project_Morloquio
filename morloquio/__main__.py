@@ -5,7 +5,11 @@ import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
+from functools import partial
 from pathlib import Path
+
+RETI = {f"unet-{occhi}": occhi for occhi in ("terreno", "foto", "entrambi")}
+CANDIDATI = ("semplice", *RETI)
 
 
 @contextmanager
@@ -28,6 +32,12 @@ def _riserva_gpu(cartella: Path):
             raise ValueError(
                 "Scheda grafica occupata. Chiudi gli altri modelli prima dello studio."
             )
+        try:
+            import torch
+        except ModuleNotFoundError:
+            raise ValueError("Installa la rete con uv sync --all-groups.") from None
+        if not torch.cuda.is_available():
+            raise ValueError("CUDA non disponibile. Controlla il driver della scheda grafica.")
         yield
     finally:
         blocco.unlink()
@@ -35,33 +45,28 @@ def _riserva_gpu(cartella: Path):
 
 def _studia(nomi: str, sessione: str | None, seme: int, quota: float) -> int:
     from morloquio import dati
+    from morloquio.allievi.semplice import Semplice
 
     if sessione is not None and not sessione.replace("-", "").isalnum():
         raise ValueError("Per la sessione usa lettere, cifre e trattini.")
     richiesti = nomi.split(",")
-    rete = "unet-terreno" in richiesti
-    with _riserva_gpu(dati.RADICE / "runs") if rete else nullcontext():
-        return _valuta(richiesti, sessione, seme, quota)
+    if any(nome not in CANDIDATI for nome in richiesti):
+        raise ValueError(f"Scegli fra i candidati disponibili: {', '.join(CANDIDATI)}.")
+    reti = RETI.keys() & richiesti
+    with _riserva_gpu(dati.RADICE / "runs") if reti else nullcontext():
+        disponibili = {Semplice.nome: Semplice}
+        if reti:
+            from morloquio.allievi.unet import UNet
+
+            disponibili.update({nome: partial(UNet, RETI[nome]) for nome in reti})
+        candidati = {nome: disponibili[nome] for nome in richiesti}
+        return _valuta(candidati, sessione, seme, quota)
 
 
-def _valuta(richiesti: list[str], sessione: str | None, seme: int, quota: float) -> int:
+def _valuta(candidati: dict, sessione: str | None, seme: int, quota: float) -> int:
     from morloquio import dati, esempi, studio, zona
-    from morloquio.allievi.semplice import Semplice
     from morloquio.quaderno import Quaderno
 
-    disponibili = {Semplice.nome: Semplice}
-    if "unet-terreno" in richiesti:
-        try:
-            import torch
-
-            from morloquio.allievi.unet import UNet
-        except ModuleNotFoundError:
-            raise ValueError("Installa la rete con uv sync --all-groups.") from None
-        if not torch.cuda.is_available():
-            raise ValueError("CUDA non disponibile. Controlla il driver della scheda grafica.")
-        disponibili["unet-terreno"] = lambda: UNet("terreno")
-    if any(nome not in disponibili for nome in richiesti):
-        raise ValueError(f"Scegli fra i candidati disponibili: {', '.join(disponibili)}.")
     percorso = dati.RADICE / "privato" / "quaderno.sqlite3"
     if not percorso.is_file():
         raise ValueError("Apri morloquio lezioni e completa 10 riquadri in almeno 5 blocchi.")
@@ -76,10 +81,12 @@ def _valuta(richiesti: list[str], sessione: str | None, seme: int, quota: float)
         raise ValueError("Esiste già una pagella in questo minuto. Riprova fra un minuto.")
     tratti = quaderno.tratti()
     dtm, dsm = dati.PRONTI / "dtm.tif", dati.PRONTI / "dsm.tif"
-    lezioni = [esempi.prepara(r, tratti, modi, dtm, dsm) for r in riquadri]
+    con_foto = "unet-foto" in candidati or "unet-entrambi" in candidati
+    foto = dati.PRONTI / "foto.tif" if con_foto else None
+    lezioni = [esempi.prepara(r, tratti, modi, dtm, dsm, foto) for r in riquadri]
     origine = (sum(bool(t.get("proposta")) for t in tratti), len(tratti))
     studio.studia(
-        {nome: disponibili[nome] for nome in richiesti},
+        candidati,
         lezioni,
         modi,
         uscita,
@@ -113,7 +120,9 @@ def main(argomenti: list[str] | None = None) -> int:
     )
     proponi.add_argument("file", type=Path, help="JSON con riquadri, tipi e punti in metri")
     studia = comandi.add_parser("studia", help="valuta i candidati su blocchi mai studiati")
-    studia.add_argument("--candidati", default="semplice", help="nomi separati da virgole")
+    studia.add_argument(
+        "--candidati", default="semplice", help=f"nomi separati da virgole: {', '.join(CANDIDATI)}"
+    )
     studia.add_argument("--seme", type=int, default=0, help="seme dello studio")
     studia.add_argument("--quota", type=float, default=1.0, help="frazione delle lezioni di studio")
     studia.add_argument(

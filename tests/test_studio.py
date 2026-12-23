@@ -181,12 +181,13 @@ def test_accordo_distinto_per_origine_del_primo_giro(lezioni, tmp_path):
     assert "Primo giro con proposte" in testo and "Primo giro senza proposte" in testo
 
 
-def test_gpu_gia_occupata(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("nome", ["unet-terreno", "unet-foto", "unet-entrambi"])
+def test_gpu_gia_occupata(tmp_path, monkeypatch, capsys, nome):
     monkeypatch.setattr(dati, "RADICE", tmp_path)
     blocco = tmp_path / "runs" / "gpu.lock"
     blocco.parent.mkdir()
     blocco.write_text("altro studio")
-    assert main(["studia", "--candidati", "unet-terreno"]) == 1
+    assert main(["studia", "--candidati", nome]) == 1
     assert "occupata" in capsys.readouterr().err
     assert blocco.read_text() == "altro studio"
 
@@ -253,6 +254,7 @@ def test_nessuna_lezione_dal_contorno_di_un_blocco_escluso(lezioni, tmp_path):
     bordo.disegni = tuple((tipo, xy + np.array([180, 0])) for tipo, xy in bordo.disegni)
     bordo.bersaglio[:, 140:] = 2
     bordo.terreno[4, :, 140:] = 1
+    bordo.foto = np.ones_like(bordo.terreno[:3])
     lezioni.extend([bordo, versante(zona.riquadro("D4-25"))])
     modi = {e.riquadro.id: "scelto" for e in lezioni}
     osservati = []
@@ -270,6 +272,8 @@ def test_nessuna_lezione_dal_contorno_di_un_blocco_escluso(lezioni, tmp_path):
         assert not e.peso[:, 140:].any()
         assert not e.bersaglio[:, 140:].any()
         assert not e.terreno[:, :, 140:].any()
+        assert not e.foto[:, :, 140:].any()
+        assert e.foto[:, :, 0].all()
         assert e.peso[:, 0].all()
     assert bordo.peso[:, 140:].all()
 

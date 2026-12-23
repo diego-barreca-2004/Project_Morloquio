@@ -1,14 +1,19 @@
+import json
+from contextlib import nullcontext
 from dataclasses import replace
+from subprocess import CompletedProcess
 
 import numpy as np
 import pytest
 from test_studio import RIQUADRI, versante
 
-from morloquio import zona
+from morloquio import __main__, dati, esempi, zona
 from morloquio.pagella import vota
+from morloquio.quaderno import Quaderno
 from morloquio.vie import linee
 
 torch = pytest.importorskip("torch")
+from morloquio.allievi import unet  # noqa: E402
 from morloquio.allievi.unet import UNet, _perdita  # noqa: E402
 
 
@@ -133,3 +138,52 @@ def test_foto_mancante(esempio, occhi):
     rete = UNet(occhi, passi=1, larghezza=8)
     with pytest.raises(ValueError, match=esempio.riquadro.id):
         rete.impara([replace(esempio, foto=None)], seme=0)
+
+
+@pytest.mark.parametrize(
+    "nomi,con_foto",
+    [
+        ("unet-terreno", False),
+        ("unet-foto", True),
+        ("unet-entrambi", True),
+        ("semplice,unet-terreno,unet-foto,unet-entrambi", True),
+    ],
+)
+def test_studia_prepara_gli_occhi_richiesti(tmp_path, monkeypatch, nomi, con_foto):
+    monkeypatch.setattr(dati, "RADICE", tmp_path)
+    monkeypatch.setattr(dati, "PRONTI", tmp_path / "pronti")
+    monkeypatch.setattr(__main__, "_riserva_gpu", nullcontext)
+    q = Quaderno(tmp_path / "privato" / "quaderno.sqlite3")
+    for r in RIQUADRI:
+        q.completa(r.id, True, "sorteggiato")
+
+    def prepara(r, tratti, completi, dtm, dsm, foto=None):
+        assert foto == (dati.PRONTI / "foto.tif" if con_foto else None)
+        e = versante(r)
+        return replace(e, foto=e.terreno[:3].copy()) if foto else e
+
+    create = []
+
+    def rete_piccola(occhi):
+        rete = UNet(occhi, passi=1, larghezza=4)
+        create.append(rete.nome)
+        return rete
+
+    monkeypatch.setattr(unet, "UNet", rete_piccola)
+    monkeypatch.setattr(esempi, "prepara", prepara)
+    assert __main__.main(["studia", "--candidati", nomi, "--sessione", "occhi"]) == 0
+    assert list(dict.fromkeys(create)) == [n for n in nomi.split(",") if n != "semplice"]
+    pagella = json.loads((tmp_path / "runs/occhi/pagella.json").read_text())
+    assert list(pagella["candidati"]) == nomi.split(",")
+    for dati_rete in pagella["candidati"].values():
+        assert set(dati_rete["voti_sorteggiati"]) == {r.id for r in RIQUADRI}
+
+
+def test_senza_cuda_la_rete_lascia_libera_la_scheda(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dati, "RADICE", tmp_path)
+    monkeypatch.setattr(
+        __main__.subprocess, "run", lambda cmd, **kw: CompletedProcess(cmd, 0, stdout="")
+    )
+    assert __main__.main(["studia", "--candidati", "unet-foto"]) == 1
+    assert "CUDA non disponibile" in capsys.readouterr().err
+    assert not (tmp_path / "runs/gpu.lock").exists()
