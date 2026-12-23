@@ -1,12 +1,14 @@
 # Handoff, 23 dicembre 2026
 
-**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5, il confronto LiDAR su tre semi e la curva della rete. Il prossimo passo è `scegli` con le sue prove. Mancano ancora le foto originali e i ripassi.
+**Stato.** Confermati 30 riquadri, 25 a sorte e 5 scelti da un agente. Il ripasso alla cieca è disponibile sul computer e sul sito protetto. Del [piano del primo allievo](docs/superpowers/plans/2026-12-22-primo-allievo.md) sono pronti i Task da 1 a 5, il confronto LiDAR su tre semi, la curva della rete e la funzione `scegli`. Il prossimo passo è il Task 6 con foto finte. Mancano ancora le foto originali e i ripassi.
 
 **Per chi insegna.** Dal 23 dicembre alle 11:03, ora italiana, tutti i riquadri avranno almeno 24 ore. Ricaricare la pagina abituale, premere «Ripassa un riquadro», ridisegnare da zero e premere «Finisci il ripasso». Ripetere fino a completare due riquadri scelti e due a sorte. La pagina e `/stato` nascondono i disegni precedenti, le proposte e le tracce. Il secondo giro resta fuori dallo studio e dall'esportazione. La pagella riporta a parte l'accordo con i primi disegni suggeriti.
 
 ## Tre semi sul solo LiDAR, 23 dicembre
 
 Sui 25 riquadri a sorte la rete guadagna **18,1 punti di F1** sul metodo semplice (al 95% da +9,2 a +26,5). Le proposte sono più precise, ma la rete perde circa due terzi delle vie disegnate. Tutti i disegni partono da suggerimenti. La percorribilità resta da verificare sul posto.
+
+**Scelta provvisoria sul solo LiDAR.** `scegli` seleziona `unet-terreno`. Lo scarto supera i 3 punti richiesti e il limite inferiore è positivo. Quando ci saranno le foto, occorrerà ripetere il confronto completo. Ogni rete dovrà superare il candidato in testa sui medesimi riquadri sorteggiati.
 
 | Candidato | Vie ritrovate (%) | Proposte giuste (%) | F1 medio (%) | F1 per seme 0, 1, 2 (%) |
 |---|---:|---:|---:|---:|
@@ -42,19 +44,21 @@ timeout -s INT -k 30s 19m uv run --no-sync morloquio studia --candidati semplice
 
 Il nome è `curva-lidar-PERCENTUALE-SEME`. Per le quote ridotte usare `--candidati unet-terreno` e `--quota 0.25`, `0.5` o `0.75`. Dopo un'interruzione ripetere lo stesso comando. La ripresa controlla versione, lezioni, mosaici, candidati, seme e quota.
 
-Per leggere i risultati salvati:
+Per leggere i risultati salvati e rifare la scelta con il codice attuale:
 
 ```sh
 uv run --no-sync python - <<'PY'
 import json
 from pathlib import Path
-from morloquio.studio import confronta, curva
+from morloquio.studio import confronta, curva, scegli
 
 pagelle = [
     json.loads(Path(f"runs/curva-lidar-{q}-{s}/pagella.json").read_text())
     for q in (100, 25, 50, 75) for s in range(3)
 ]
-print(json.dumps(confronta(pagelle[:3]), indent=2))
+confronto = confronta(pagelle[:3])
+print(json.dumps(confronto, indent=2))
+print(scegli(confronto))
 print(json.dumps(curva("unet-terreno", pagelle), indent=2))
 
 from statistics import mean
@@ -160,7 +164,7 @@ PY
 
 1. Raccogliere i quattro ripassi e misurare l'accordo. Aggiungere lezioni scelte da chi conosce i posti.
 2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono dal Task 6.
-3. La funzione `scegli`, i candidati con la foto e la scelta finale su tre semi (Task 7 e 8), poi le fasi successive.
+3. I candidati con la foto e la scelta finale su tre semi (Task 7 e 8), poi le fasi successive.
 
 ## Trappole già incontrate
 

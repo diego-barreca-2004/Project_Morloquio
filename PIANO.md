@@ -56,7 +56,7 @@ Tre candidati studiano le stesse lezioni e fanno la stessa prova, sempre su bloc
 2. una rete piccola addestrata da zero, prima con un occhio e poi con due;
 3. una rete aperta già addestrata su immagini generiche, a cui si insegna solo l'ultimo pezzo.
 
-Vince il più semplice, a meno che un altro lo superi con uno scarto che non sia fortuna.
+La regola del [Task 8](docs/superpowers/plans/2026-12-22-primo-allievo.md) parte da `semplice` e valuta nell'ordine `unet-terreno`, `unet-entrambi` e `dino`. Si cambia solo se il candidato supera quello in testa di almeno 3 punti di F1 medio sui tre semi e l'intervallo al 95% dello scarto è tutto sopra zero. Si ricampionano gli stessi riquadri a sorte per entrambi. La rete `unet-foto` serve solo a misurare quanto si perde dove manca il LiDAR.
 
 **Si passa avanti quando** c'è una pagella che dice quanti chilometri trova ogni candidato, quanti sono giusti, quali errori fa e se con altre lezioni migliorerebbe ancora.
 

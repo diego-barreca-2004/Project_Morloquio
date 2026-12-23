@@ -463,3 +463,78 @@ def test_la_curva_rifiuta_confronti_spaiati(lezioni, tmp_path, monkeypatch):
     pagelle[0]["candidati"]["rete"]["pieghe"][0]["prova"] = []
     with pytest.raises(ValueError, match="prova"):
         curva("rete", pagelle, quote=(0.5, 1.0))
+
+
+def _confronto(punti):
+    """Ogni riquadro ha 100 m disegnati e 100 proposti, con F1 in centesimi."""
+    from morloquio.studio import confronta
+
+    candidati = {}
+    for nome, valori in punti.items():
+        voti = {
+            str(i): dict(disegnati=100, trovati=100, ritrovati=n, giusti=n)
+            for i, n in enumerate(valori)
+        }
+        candidati[nome] = {"pieghe": [{"prova": list(voti)}], "voti_sorteggiati": voti}
+    return confronta(
+        [
+            dict(versione="v", impronta="i", mosaici="m", seme=s, quota=1, candidati=candidati)
+            for s in range(3)
+        ]
+    )
+
+
+def test_vince_il_semplice_se_lo_scarto_e_fortuna():
+    from morloquio.studio import scegli
+
+    assert scegli(_confronto({"semplice": [60] * 20, "unet-terreno": [62] * 20})) == "semplice"
+    # Dieci punti in più, ma basta non estrarre il primo riquadro per perderli tutti.
+    c = _confronto({"semplice": [60] * 4, "unet-terreno": [100, 60, 60, 60]})
+    assert c["candidati"]["unet-terreno"]["scarto_f1_sorteggiati"]["intervallo"][0] == 0
+    assert scegli(c) == "semplice"
+
+
+@pytest.mark.parametrize(("base", "rete"), [(60, 70), (67, 70)])
+def test_vince_il_complesso_se_lo_scarto_e_solido(base, rete):
+    from morloquio.studio import scegli
+
+    c = _confronto({"semplice": [base] * 20, "unet-terreno": [rete] * 20})
+    assert scegli(c) == "unet-terreno"
+
+
+def test_scegli_confronta_col_migliore_finora_in_ordine_di_semplicita():
+    from morloquio.studio import scegli
+
+    c = _confronto(
+        {
+            "dino": [76] * 20,
+            "unet-foto": [100] * 20,
+            "unet-entrambi": [75] * 20,
+            "unet-terreno": [70] * 20,
+            "semplice": [60] * 20,
+        }
+    )
+    assert scegli(c) == "unet-entrambi"
+
+
+def test_dino_deve_battere_la_rete_sugli_stessi_riquadri():
+    from morloquio.studio import scegli
+
+    punti = {
+        "semplice": [30] * 4,
+        "unet-terreno": [60, 50, 80, 90],
+        "unet-entrambi": [61, 51, 81, 91],
+        "dino": [100, 50, 80, 90],
+    }
+    assert scegli(_confronto(punti)) == "unet-terreno"
+    punti["dino"] = [65, 55, 85, 95]
+    assert scegli(_confronto(punti)) == "dino"
+
+
+def test_scegli_richiede_tre_semi_e_il_semplice():
+    from morloquio.studio import scegli
+
+    with pytest.raises(ValueError, match="semi"):
+        scegli({"seme": 0, "candidati": {"semplice": {}}})
+    with pytest.raises(ValueError, match="semplice"):
+        scegli(_confronto({"unet-terreno": [60] * 20}))

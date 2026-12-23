@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime
 from itertools import combinations
+from math import isclose
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
@@ -32,6 +33,7 @@ from morloquio.quaderno import INGANNI, controlla_posto
 from morloquio.vie import linee
 
 SEME = 0
+ORDINE = ("semplice", "unet-terreno", "unet-entrambi", "dino")
 SOGLIE = (
     *(n / 10 for n in range(1, 10)),
     *(n / 100 for n in range(91, 100)),
@@ -505,6 +507,10 @@ def confronta(pagelle: Sequence[dict]) -> dict:
         for nome, (dati, f1) in risultati.items():
             if nome != "semplice":
                 dati["scarto_f1_sorteggiati"] = _scarto(f1, risultati["semplice"][1])
+    for base, nome in combinations(ORDINE[1:], 2):
+        if base in risultati and nome in risultati:
+            dati, f1 = risultati[nome]
+            dati.setdefault("scarti_f1_reti", {})[base] = _scarto(f1, risultati[base][1])
     return {
         "versione": pagelle[0]["versione"],
         "impronta": pagelle[0]["impronta"],
@@ -512,6 +518,31 @@ def confronta(pagelle: Sequence[dict]) -> dict:
         "semi": [p["seme"] for p in pagelle],
         "candidati": {nome: dati for nome, (dati, _) in risultati.items()},
     }
+
+
+def scegli(pagella: dict) -> str:
+    """Applica la regola di semplicità ai sorteggiati di confronta."""
+    semi = pagella.get("semi", [])
+    if len(semi) != 3 or len(set(semi)) != 3:
+        raise ValueError("Usa confronta con tre semi diversi prima di scegliere.")
+    candidati = pagella["candidati"]
+    migliore = "semplice"
+    if migliore not in candidati:
+        raise ValueError("Per scegliere serve anche il metodo semplice.")
+    for nome in ORDINE[1:]:
+        if nome not in candidati:
+            continue
+        dati = candidati[nome]
+        if migliore == "semplice":
+            scarto = dati["scarto_f1_sorteggiati"]
+        else:
+            scarto = dati["scarti_f1_reti"][migliore]
+        delta = scarto["differenza"]
+        if scarto["intervallo"][0] > 0 and (
+            delta >= 0.03 or isclose(delta, 0.03, abs_tol=1e-15, rel_tol=0)
+        ):
+            migliore = nome
+    return migliore
 
 
 def curva(nome: str, pagelle: Sequence[dict], quote=(0.25, 0.5, 0.75, 1.0)) -> dict:
