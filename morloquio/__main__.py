@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 
 RETI = {f"unet-{occhi}": occhi for occhi in ("terreno", "foto", "entrambi")}
-CANDIDATI = ("semplice", *RETI)
+CANDIDATI = ("semplice", *RETI, "dino")
 
 
 @contextmanager
@@ -53,12 +53,19 @@ def _studia(nomi: str, sessione: str | None, seme: int, quota: float) -> int:
     if any(nome not in CANDIDATI for nome in richiesti):
         raise ValueError(f"Scegli fra i candidati disponibili: {', '.join(CANDIDATI)}.")
     reti = RETI.keys() & richiesti
-    with _riserva_gpu(dati.RADICE / "runs") if reti else nullcontext():
+    con_dino = "dino" in richiesti
+    with _riserva_gpu(dati.RADICE / "runs") if reti or con_dino else nullcontext():
         disponibili = {Semplice.nome: Semplice}
         if reti:
             from morloquio.allievi.unet import UNet
 
             disponibili.update({nome: partial(UNet, RETI[nome]) for nome in reti})
+        if con_dino:
+            from morloquio import muro
+            from morloquio.allievi.dino import Dino
+
+            muro.pesi_dino()
+            disponibili["dino"] = Dino
         candidati = {nome: disponibili[nome] for nome in richiesti}
         return _valuta(candidati, sessione, seme, quota)
 
@@ -81,7 +88,7 @@ def _valuta(candidati: dict, sessione: str | None, seme: int, quota: float) -> i
         raise ValueError("Esiste già una pagella in questo minuto. Riprova fra un minuto.")
     tratti = quaderno.tratti()
     dtm, dsm = dati.PRONTI / "dtm.tif", dati.PRONTI / "dsm.tif"
-    con_foto = "unet-foto" in candidati or "unet-entrambi" in candidati
+    con_foto = candidati.keys() & {"unet-foto", "unet-entrambi", "dino"}
     foto = dati.PRONTI / "foto.tif" if con_foto else None
     lezioni = [esempi.prepara(r, tratti, modi, dtm, dsm, foto) for r in riquadri]
     origine = (sum(bool(t.get("proposta")) for t in tratti), len(tratti))
@@ -113,6 +120,7 @@ def main(argomenti: list[str] | None = None) -> int:
     prepara.add_argument("fogli", type=Path, help="cartella con dtm_1x1 e dsm_first_1x1")
     foto = comandi.add_parser("prepara-foto", help="unisce le ortofoto originali AGEA 2024")
     foto.add_argument("fogli", type=Path, help="cartella con i GeoTIFF originali")
+    comandi.add_parser("scarica-dino", help="scarica e controlla i pesi di DINOv2 ViT-S/14")
     comandi.add_parser("sito", help="prepara in data/sito la pagina da pubblicare online")
     comandi.add_parser("ritira", help="porta su questo computer le lezioni disegnate sul sito")
     proponi = comandi.add_parser(
@@ -141,6 +149,16 @@ def main(argomenti: list[str] | None = None) -> int:
         if scelta.comando == "proponi":
             return sito.proponi(scelta.file)
         return sito.ritira() if scelta.comando == "ritira" else sito.costruisci()
+
+    if scelta.comando == "scarica-dino":
+        from morloquio import muro
+
+        try:
+            print(f"{muro.pesi_dino(scarica_se_mancano=True)} pronto.")
+        except (ValueError, OSError, muro.Vietato) as errore:
+            print(errore, file=sys.stderr)
+            return 1
+        return 0
 
     if scelta.comando == "studia":
         try:

@@ -181,7 +181,7 @@ def test_accordo_distinto_per_origine_del_primo_giro(lezioni, tmp_path):
     assert "Primo giro con proposte" in testo and "Primo giro senza proposte" in testo
 
 
-@pytest.mark.parametrize("nome", ["unet-terreno", "unet-foto", "unet-entrambi"])
+@pytest.mark.parametrize("nome", ["unet-terreno", "unet-foto", "unet-entrambi", "dino"])
 def test_gpu_gia_occupata(tmp_path, monkeypatch, capsys, nome):
     monkeypatch.setattr(dati, "RADICE", tmp_path)
     blocco = tmp_path / "runs" / "gpu.lock"

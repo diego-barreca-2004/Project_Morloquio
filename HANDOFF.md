@@ -6,6 +6,10 @@
 
 **Task 7.** `studia` accetta `--candidati semplice,unet-terreno,unet-foto,unet-entrambi`. Basta una rete per riservare la scheda. Solo le ultime due richiedono `data/pronti/foto.tif`. Con `unet-foto` la rete vede solo la foto, ma lo studio usa ancora il LiDAR per verificare l'allineamento e valutare gli stessi pixel. La prova `uv run --no-sync pytest -q tests/test_unet.py -k prepara_gli_occhi` arriva alla pagella su CPU con esempi sintetici e reti ridotte. Per misurare l'effetto della foto servono gli originali.
 
+**Task 8.** Anche `dino` richiede la foto. Usa i [pesi generici DINOv2 ViT-S/14](https://github.com/facebookresearch/dinov2#license) fissi sulla foto e addestra solo la testa che unisce i risultati al LiDAR. `uv run morloquio scarica-dino` controlla il file locale o lo scarica tramite il muro se manca. L'impronta in `fonti.toml` viene dal primo download ufficiale. Se il file cambia, il comando si ferma.
+
+Con `CUDA_VISIBLE_DEVICES='' uv run --no-sync python ricerca/prova_dino.py` i pesi ufficiali su CPU danno probabilità identiche nelle due ripetizioni con foto sintetica. La somma per pixel si discosta da 1 al massimo di 0,00000018, entro la tolleranza di 0,00001. Per provare CUDA eseguire lo stesso script senza `CUDA_VISIBLE_DEVICES=''` nel turno della scheda. La prova `uv run --no-sync pytest -q tests/test_dino.py` arriva alla pagella con pesi e foto finti. Nessuna di queste verifiche misura quanti sentieri ritrova Dino.
+
 **Per chi insegna.** Dal 23 dicembre alle 11:03, ora italiana, tutti i riquadri avranno almeno 24 ore. Ricaricare la pagina abituale, premere «Ripassa un riquadro», ridisegnare da zero e premere «Finisci il ripasso». Ripetere fino a completare due riquadri scelti e due a sorte. La pagina e `/stato` nascondono i disegni precedenti, le proposte e le tracce. Il secondo giro resta fuori dallo studio e dall'esportazione. La pagella riporta a parte l'accordo con i primi disegni suggeriti.
 
 ## Tre semi sul solo LiDAR, 23 dicembre
@@ -166,9 +170,11 @@ PY
 
 ## Che cosa manca
 
+Per Dino resta da verificare CUDA. I due tentativi del giro notturno sono terminati con uscita 75 prima di usare la scheda.
+
 1. Raccogliere i quattro ripassi e misurare l'accordo. Aggiungere lezioni scelte da chi conosce i posti.
 2. I GeoTIFF della foto 2024, da chiedere al geoportale (serve una persona, istruzioni in [docs/DATI.md](docs/DATI.md)). Servono per finire la verifica del Task 6.
-3. Preparare `dino` del Task 8. Con gli originali, ritirare le lezioni e confrontare tutti i candidati su tre semi. Per la curva usare pagelle con gli stessi mosaici a ogni quota, perché l'impronta comprende anche la foto se presente.
+3. Con gli originali, ritirare le lezioni e confrontare `semplice,unet-terreno,unet-foto,unet-entrambi,dino` su tre semi. Per la curva usare pagelle con gli stessi mosaici a ogni quota, perché l'impronta comprende anche la foto se presente.
 
 ## Trappole già incontrate
 
